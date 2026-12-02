@@ -3,293 +3,343 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CampaignPilot - Campaign Response Predictor</title>
-    <link rel="stylesheet" href="style.css">
+    <title>CampaignPilot - CMO Marketing Performance</title>
+    <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
-    <div class="app-container">
-        <!-- Header with Title and Live Clock -->
-        <header class="app-header">
-            <div>
-                <h1>CampaignPilot</h1>
-                <p class="subtitle">Banking Term Deposit Campaign Predictor</p>
+    <div class="app-shell">
+        <!-- Top Navigation Bar (Clean Signalry-inspired SaaS Header) -->
+        <header class="topbar">
+            <div class="brand">
+                <div class="brand-icon">CP</div>
+                <span class="brand-name">CampaignPilot</span>
             </div>
-            <div class="header-status">
-                <span id="clockP" class="clock-badge">--:--:--</span>
-                <span id="networkStatus" class="network-badge online">Online</span>
-            </div>
-        </header>
 
-        <!-- API Settings & Model Overview -->
-        <section class="card settings-card">
-            <div class="settings-row">
-                <div class="api-selector">
-                    <label for="apiUrlSelect">API Endpoint:</label>
+            <nav class="top-pills" id="sidebarNav">
+                <button type="button" class="pill-tab active" data-target="sec-overview">Overview</button>
+                <button type="button" class="pill-tab" data-target="sec-spend">Spend Analytics</button>
+                <button type="button" class="pill-tab" data-target="sec-planner">Budget &amp; Stress</button>
+                <button type="button" class="pill-tab" data-target="sec-audit">MySQL Audit</button>
+                <button type="button" class="pill-tab" data-target="sec-governance">Governance</button>
+            </nav>
+
+            <div class="topbar-right">
+                <div class="select-chip">
+                    <label for="segmentSelect">Cohort</label>
+                    <select id="segmentSelect">
+                        <option value="All">All Segments</option>
+                    </select>
+                </div>
+
+                <div class="select-chip">
+                    <label for="apiUrlSelect">API</label>
                     <select id="apiUrlSelect">
-                        <option value="http://127.0.0.1:8000">Local (http://127.0.0.1:8000)</option>
-                        <option value="https://bankcampaign.onrender.com">Cloud (bankcampaign.onrender.com)</option>
-                        <option value="custom">Custom URL...</option>
+                        <option value="http://127.0.0.1:8000">Local (:8000)</option>
+                        <option value="https://bankcampaign.onrender.com">Cloud</option>
+                        <option value="custom">Custom...</option>
                     </select>
                     <input type="text" id="customApiInput" class="hidden" placeholder="http://localhost:8000">
                 </div>
-                <div class="header-actions">
-                    <button id="loadMetricsBtn" type="button" class="btn btn-secondary">Fetch Model Metrics</button>
-                    <button id="quickTestBtn" type="button" class="btn btn-secondary">Check API Health</button>
+
+                <input type="file" id="csvFileInput" accept=".csv" class="hidden">
+                <button id="uploadCsvBtn" type="button" class="btn btn-dark-sm">Upload CSV</button>
+
+                <div class="status-pill-group">
+                    <span id="clockP" class="clock-chip">Data as of --</span>
+                    <span id="networkStatus" class="net-chip online">Fresh</span>
                 </div>
             </div>
-            <div id="metricsPanel" class="metrics-panel hidden">
-                <!-- Dynamically populated via JS using createElement -->
+        </header>
+
+        <main class="dashboard-canvas">
+            <!-- Title & Live Macro Strip -->
+            <div class="page-head">
+                <div>
+                    <h1 class="page-heading">Marketing Performance</h1>
+                    <p id="statusP" class="status-inline">Loading MySQL customer cohort...</p>
+                </div>
+
+                <div class="macro-head-pills">
+                    <div class="rbi-pill-box">
+                        <span class="rbi-tag-sm">INDIA RBI REPO RATE</span>
+                        <span id="rbiRepoDisplay" class="rbi-val-sm">5.50%</span>
+                        <span id="seniorBonusBadge" class="senior-badge hidden">+0.50% Senior Bonus</span>
+                    </div>
+                    <div class="sentiment-pill-box">
+                        <span id="sentimentBadge" class="sentiment-badge bullish">FAVORABLE</span>
+                        <span id="sentimentText" class="sentiment-short">Strong FD yield receptivity</span>
+                    </div>
+                </div>
             </div>
-        </section>
 
-        <!-- Quick Load Presets (Demonstrating event handling & dataset) -->
-        <section class="card presets-card">
-            <span class="card-title">Quick Test Presets:</span>
-            <div id="presetButtonsContainer" class="button-group">
-                <button type="button" class="btn preset-btn" data-preset="sample-standard">Standard Tech Lead</button>
-                <button type="button" class="btn preset-btn" data-preset="sample-high">High Propensity Client</button>
-                <button type="button" class="btn preset-btn" data-preset="sample-low">Low Propensity Client</button>
-            </div>
-        </section>
+            <!-- Row 1: Revenue-First 5-Metric KPI Strip (vs Goal + vs Normal + Progress Bars) -->
+            <section id="sec-overview" class="kpi-unified-card">
+                <div class="kpi-cell">
+                    <span class="kpi-title">Est. Net Revenue (2.2% NIM)</span>
+                    <span id="kpiEstRevenue" class="kpi-big">--</span>
+                    <span id="kpiDepositVol" class="kpi-delta">Gross Deposit: --</span>
+                    <div class="kpi-goal-row">
+                        <span id="kpiRevGoalText" class="kpi-goal-lbl">--% to target</span>
+                        <div class="kpi-mini-bar"><div id="kpiRevGoalBar" class="kpi-mini-fill" style="width:0%"></div></div>
+                    </div>
+                </div>
+                <div class="kpi-cell">
+                    <span class="kpi-title">Expected Subscriptions</span>
+                    <span id="kpiSubs" class="kpi-big">--</span>
+                    <span id="kpiSubsDelta" class="kpi-delta positive">--% vs normal</span>
+                    <div class="kpi-goal-row">
+                        <span id="kpiSubsGoalText" class="kpi-goal-lbl">--% to target</span>
+                        <div class="kpi-mini-bar"><div id="kpiSubsGoalBar" class="kpi-mini-fill" style="width:0%"></div></div>
+                    </div>
+                </div>
+                <div class="kpi-cell">
+                    <span class="kpi-title">Avg. Cost per Acquisition (CAC)</span>
+                    <span id="kpiCac" class="kpi-big">--</span>
+                    <span id="kpiCost" class="kpi-delta">Call Ops: --</span>
+                    <div class="kpi-goal-row">
+                        <span id="kpiCacGoalText" class="kpi-goal-lbl">Target &le; ₹5,000</span>
+                        <div class="kpi-mini-bar"><div id="kpiCacGoalBar" class="kpi-mini-fill" style="width:0%"></div></div>
+                    </div>
+                </div>
+                <div class="kpi-cell">
+                    <span class="kpi-title">Total Marketing Spend</span>
+                    <span id="kpiTotalSpend" class="kpi-big">--</span>
+                    <span id="kpiSpendSub" class="kpi-delta">Calls + Media Channels</span>
+                    <div class="kpi-goal-row">
+                        <span id="kpiSpendGoalText" class="kpi-goal-lbl">ROAS: --x</span>
+                        <div class="kpi-mini-bar"><div id="kpiSpendGoalBar" class="kpi-mini-fill" style="width:0%"></div></div>
+                    </div>
+                </div>
+                <div class="kpi-cell">
+                    <span class="kpi-title">Model vs Normal Lift</span>
+                    <span id="kpiLiftVal" class="kpi-big">--</span>
+                    <span id="kpiLiftSubs" class="kpi-delta positive">+0.00 extra deposits</span>
+                    <div class="kpi-goal-row">
+                        <span id="kpiLiftGoalText" class="kpi-goal-lbl">Incremental ROI</span>
+                        <div class="kpi-mini-bar"><div id="kpiLiftGoalBar" class="kpi-mini-fill" style="width:0%"></div></div>
+                    </div>
+                </div>
+            </section>
 
-        <!-- Main Form & Prediction Output Grid -->
-        <main class="main-grid">
-            <!-- Prediction Form -->
-            <section class="card form-card">
-                <form id="predictionForm">
-                    <h2 class="section-heading">Customer & Campaign Profile</h2>
-
-                    <!-- Personal Information Group -->
-                    <fieldset class="form-group">
-                        <legend>1. Customer Demographics</legend>
-                        <div class="grid-2">
-                            <label>
-                                Age:
-                                <input type="number" id="age" name="age" min="17" max="100" value="35" required>
-                            </label>
-                            <label>
-                                Job:
-                                <select id="job" name="job" required>
-                                    <option value="technician" selected>technician</option>
-                                    <option value="admin.">admin.</option>
-                                    <option value="blue-collar">blue-collar</option>
-                                    <option value="entrepreneur">entrepreneur</option>
-                                    <option value="housemaid">housemaid</option>
-                                    <option value="management">management</option>
-                                    <option value="retired">retired</option>
-                                    <option value="self-employed">self-employed</option>
-                                    <option value="services">services</option>
-                                    <option value="student">student</option>
-                                    <option value="unemployed">unemployed</option>
-                                    <option value="unknown">unknown</option>
-                                </select>
-                            </label>
+            <!-- Row 2: 3-Column Bento (CMO Spend Breakdown | Diminishing Returns | Spend by Channel) -->
+            <section id="sec-spend" class="bento-3-grid">
+                <!-- Left Card: Replaces Funnel Conversion Breakdown with Detailed CMO Spendings & Est. Revenue -->
+                <div class="bento-card">
+                    <div class="card-top">
+                        <div>
+                            <h3 class="card-title">CMO Spend &amp; Revenue Breakdown</h3>
+                            <p class="card-sub">Full spend across TV/Radio, Meta, Google Ads &amp; Call Ops</p>
                         </div>
+                        <span id="roasBadge" class="roas-pill">ROAS: --x</span>
+                    </div>
 
-                        <div class="grid-2">
-                            <label>
-                                Marital Status:
-                                <select id="marital" name="marital" required>
-                                    <option value="married" selected>married</option>
-                                    <option value="single">single</option>
-                                    <option value="divorced">divorced</option>
-                                    <option value="unknown">unknown</option>
-                                </select>
-                            </label>
-                            <label>
-                                Education:
-                                <select id="education" name="education" required>
-                                    <option value="university.degree" selected>university.degree</option>
-                                    <option value="high.school">high.school</option>
-                                    <option value="basic.9y">basic.9y</option>
-                                    <option value="basic.6y">basic.6y</option>
-                                    <option value="basic.4y">basic.4y</option>
-                                    <option value="professional.course">professional.course</option>
-                                    <option value="illiterate">illiterate</option>
-                                    <option value="unknown">unknown</option>
-                                </select>
-                            </label>
+                    <div id="spendColumnsChart" class="funnel-bars-wrap">
+                        <!-- Rendered dynamically by script.js -->
+                    </div>
+
+                    <div class="revenue-summary-bar">
+                        <div>
+                            <span class="rev-lbl">Est. Bank Net Revenue (2.2% NIM)</span>
+                            <strong id="estNetRevVal" class="rev-num">--</strong>
                         </div>
-
-                        <div class="grid-3">
-                            <label>
-                                Credit Default?
-                                <select id="default" name="default" required>
-                                    <option value="no" selected>no</option>
-                                    <option value="yes">yes</option>
-                                    <option value="unknown">unknown</option>
-                                </select>
-                            </label>
-                            <label>
-                                Housing Loan?
-                                <select id="housing" name="housing" required>
-                                    <option value="yes" selected>yes</option>
-                                    <option value="no">no</option>
-                                    <option value="unknown">unknown</option>
-                                </select>
-                            </label>
-                            <label>
-                                Personal Loan?
-                                <select id="loan" name="loan" required>
-                                    <option value="no" selected>no</option>
-                                    <option value="yes">yes</option>
-                                    <option value="unknown">unknown</option>
-                                </select>
-                            </label>
+                        <div style="text-align: right;">
+                            <span class="rev-lbl">Total Spend</span>
+                            <strong id="estTotalSpendVal" class="rev-spend">--</strong>
                         </div>
-                    </fieldset>
+                    </div>
+                </div>
 
-                    <!-- Campaign Information Group -->
-                    <fieldset class="form-group">
-                        <legend>2. Current & Previous Campaign</legend>
-                        <div class="grid-3">
-                            <label>
-                                Contact Channel:
-                                <select id="contact" name="contact" required>
-                                    <option value="cellular" selected>cellular</option>
-                                    <option value="telephone">telephone</option>
-                                </select>
-                            </label>
-                            <label>
-                                Contact Month:
-                                <select id="month" name="month" required>
-                                    <option value="may" selected>may</option>
-                                    <option value="jun">jun</option>
-                                    <option value="jul">jul</option>
-                                    <option value="aug">aug</option>
-                                    <option value="sep">sep</option>
-                                    <option value="oct">oct</option>
-                                    <option value="nov">nov</option>
-                                    <option value="dec">dec</option>
-                                    <option value="mar">mar</option>
-                                    <option value="apr">apr</option>
-                                </select>
-                            </label>
-                            <label>
-                                Day of Week:
-                                <select id="day_of_week" name="day_of_week" required>
-                                    <option value="mon" selected>mon</option>
-                                    <option value="tue">tue</option>
-                                    <option value="wed">wed</option>
-                                    <option value="thu">thu</option>
-                                    <option value="fri">fri</option>
-                                </select>
-                            </label>
+                <!-- Center Card: Diminishing Returns Curve (Area Chart) -->
+                <div class="bento-card">
+                    <div class="card-top">
+                        <div>
+                            <h3 class="card-title">Diminishing Returns Curve</h3>
+                            <p id="curveNote" class="card-sub">25%, 50%, 75%, 100% call capacity</p>
                         </div>
+                        <button id="runCurveBtn" type="button" class="btn btn-xs btn-ghost">Refresh</button>
+                    </div>
+                    <div id="curveChartWrapper" class="chart-wrapper">
+                        <!-- Inline SVG Area Chart rendered by script.js -->
+                    </div>
+                </div>
 
-                        <div class="grid-3">
-                            <label>
-                                Campaign Contacts:
-                                <input type="number" id="campaign" name="campaign" min="1" max="60" value="2" required>
-                            </label>
-                            <label>
-                                Pdays (999 = never):
-                                <input type="number" id="pdays" name="pdays" min="0" max="999" value="999" required>
-                            </label>
-                            <label>
-                                Previous Contacts:
-                                <input type="number" id="previous" name="previous" min="0" max="10" value="0" required>
-                            </label>
+                <!-- Right Card: Spend by Channel (3 Ad Categories + Call Ops Horizontal Bars) -->
+                <div class="bento-card">
+                    <div class="card-top">
+                        <div>
+                            <h3 class="card-title">Spend Analytics</h3>
+                            <p class="card-sub">Adjust TV/Radio, Meta &amp; Google Ads budgets</p>
+                        </div>
+                    </div>
+
+                    <div id="channelBarsWrapper" class="channel-bars-wrap">
+                        <!-- Horizontal spend bars rendered dynamically -->
+                    </div>
+
+                    <div class="spend-inputs-grid">
+                        <label>
+                            TV / Radio (&#8377;)
+                            <input type="number" id="spendTvRadioInput" value="150000" min="0" step="10000">
+                        </label>
+                        <label>
+                            Meta Ads (&#8377;)
+                            <input type="number" id="spendMetaInput" value="95000" min="0" step="5000">
+                        </label>
+                        <label>
+                            Google Ads (&#8377;)
+                            <input type="number" id="spendGoogleInput" value="120000" min="0" step="5000">
+                        </label>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Row 3: Bottom 2-Column Bento (Planner + Stress Tester | Folder-style Goal Tracking) -->
+            <section id="sec-planner" class="bento-2-grid">
+                <!-- Left: Budget & Capacity Planner + Macro Stress Tester -->
+                <div class="bento-card">
+                    <div class="card-top">
+                        <h3 class="card-title">Budget, Capacity &amp; Macro Stress Tester</h3>
+                        <div class="card-btn-row">
+                            <button id="runSimBtn" type="button" class="btn btn-coral-sm">Run Simulation (R)</button>
+                            <button id="clearLocalCacheBtn" type="button" class="btn btn-xs btn-ghost">Reset (Esc)</button>
+                        </div>
+                    </div>
+
+                    <div class="planner-split">
+                        <div>
+                            <span class="mini-section-lbl">Call Capacity &amp; Unit Economics</span>
+                            <div class="form-3-grid">
+                                <label>
+                                    Avg. Deposit (&#8377;)
+                                    <input type="number" id="avgDepositInput" value="250000" min="10000" step="10000">
+                                </label>
+                                <label>
+                                    Cost / Call (&#8377;)
+                                    <input type="number" id="costPerCallInput" value="350" min="50" step="25">
+                                </label>
+                                <label>
+                                    Fixed Ops (&#8377;)
+                                    <input type="number" id="fixedOpsInput" value="25000" min="0" step="5000">
+                                </label>
+                            </div>
+
+                            <div class="slider-box">
+                                <div class="slider-top">
+                                    <span>Calling Capacity: <strong id="capacityValText">30</strong> / <span id="cohortTotalText">120</span> leads</span>
+                                    <span id="capacityPctText" class="pct-pill">25%</span>
+                                </div>
+                                <input type="range" id="capacitySlider" min="5" max="120" value="30" step="5">
+                            </div>
                         </div>
 
                         <div>
-                            <label>
-                                Previous Campaign Outcome:
-                                <select id="poutcome" name="poutcome" required>
-                                    <option value="nonexistent" selected>nonexistent</option>
-                                    <option value="failure">failure</option>
-                                    <option value="success">success</option>
-                                </select>
-                            </label>
+                            <span class="mini-section-lbl">Macro Stress (RBI Repo Rate &amp; CPI)</span>
+                            <div id="macroPresetsContainer" class="preset-pills">
+                                <button type="button" class="btn preset-btn active-preset" data-macro="baseline">Baseline (5.50%)</button>
+                                <button type="button" class="btn preset-btn" data-macro="hike">Hike (+50 bps)</button>
+                                <button type="button" class="btn preset-btn" data-macro="cut">Cut (-75 bps)</button>
+                            </div>
+                            <div class="form-2-grid">
+                                <label>
+                                    RBI Repo Rate (%)
+                                    <input type="number" id="simRepoRate" step="0.25" min="3.0" max="9.0" value="5.50">
+                                </label>
+                                <label>
+                                    CPI Index
+                                    <input type="number" id="macroPriceIdx" step="0.1" value="93.994">
+                                </label>
+                            </div>
                         </div>
-                    </fieldset>
-
-                    <!-- Economic Indicators Group -->
-                    <fieldset class="form-group">
-                        <legend>3. Socio-Economic Context</legend>
-                        <div class="grid-3">
-                            <label>
-                                Emp. Var. Rate:
-                                <input type="number" step="0.1" id="emp_var_rate" name="emp.var.rate" value="1.1" required>
-                            </label>
-                            <label>
-                                Cons. Price Index:
-                                <input type="number" step="0.001" id="cons_price_idx" name="cons.price.idx" value="93.994" required>
-                            </label>
-                            <label>
-                                Cons. Conf. Index:
-                                <input type="number" step="0.1" id="cons_conf_idx" name="cons.conf.idx" value="-36.4" required>
-                            </label>
-                        </div>
-                        <div class="grid-2">
-                            <label>
-                                Euribor 3 Month:
-                                <input type="number" step="0.001" id="euribor3m" name="euribor3m" value="4.857" required>
-                            </label>
-                            <label>
-                                Number of Employees:
-                                <input type="number" step="0.1" id="nr_employed" name="nr_employed" value="5191.0" required>
-                            </label>
-                        </div>
-                    </fieldset>
-
-                    <!-- Form Actions -->
-                    <div class="form-actions">
-                        <button id="predictBtn" type="submit" class="btn btn-primary">
-                            <span>Predict Subscription</span>
-                        </button>
-                        <button id="clearBtn" type="button" class="btn btn-outline">Reset Form (Esc)</button>
                     </div>
-                </form>
+                </div>
+
+                <!-- Right: Folder-Style Performance (Like Channel Goal Tracking in Image) -->
+                <div class="bento-card">
+                    <div class="card-top">
+                        <h3 class="card-title">Campaign Goal Tracking</h3>
+                        <button id="exportBriefBtn" type="button" class="btn btn-xs btn-ghost">Export Brief (CSV)</button>
+                    </div>
+
+                    <div class="folder-cards-row">
+                        <div class="folder-card folder-green">
+                            <span class="folder-tag">Conversion Rate</span>
+                            <span id="folderConvVal" class="folder-pct">--%</span>
+                            <span id="gaugeConvSub" class="folder-sub">-- subs / -- calls</span>
+                        </div>
+                        <div class="folder-card folder-blue">
+                            <span class="folder-tag">Cohort Capacity Used</span>
+                            <span id="folderCapVal" class="folder-pct">--%</span>
+                            <span id="gaugeCapSub" class="folder-sub">-- / -- leads</span>
+                        </div>
+                        <div class="folder-card folder-coral">
+                            <span class="folder-tag">Model vs Normal</span>
+                            <span id="folderLiftVal" class="folder-pct">--%</span>
+                            <span id="gaugeLiftSub" class="folder-sub">Incremental gain</span>
+                        </div>
+                    </div>
+                </div>
             </section>
 
-            <!-- Results & History Column -->
-            <section class="results-column">
-                <!-- Live Status & Prediction Result Card -->
-                <div class="card result-card">
-                    <h2 class="section-heading">Prediction Outcome</h2>
-                    <p id="statusP" class="status-message">Ready to predict. Press <strong>Predict</strong> or hit <strong>P</strong>.</p>
-                    
-                    <div id="outcomeBox" class="outcome-box hidden">
-                        <div class="outcome-badge-container">
-                            <span id="predictionBadge" class="outcome-badge">--</span>
+            <!-- Row 4: Drill-Downs (MySQL CRUD & Simulation Audit Log | Model Governance) -->
+            <section class="bento-2-grid">
+                <details id="sec-audit" class="bento-card drilldown-card">
+                    <summary class="drilldown-summary">
+                        <span class="card-title">Drill-Down: MySQL CRUD &amp; Simulation Audit</span>
+                        <span class="drilldown-hint">Click to expand</span>
+                    </summary>
+                    <div class="drilldown-body">
+                        <!-- Campaign Plans CRUD -->
+                        <span class="mini-section-lbl">Saved Campaign Spend Plans (MySQL CRUD)</span>
+                        <div class="crud-row">
+                            <input type="text" id="campaignNameInput" placeholder="Campaign name (e.g. Q4 Senior FD Push)">
+                            <button id="saveCampaignBtn" type="button" class="btn btn-xs btn-coral-sm">Create Plan</button>
+                            <button id="updateCampaignBtn" type="button" class="btn btn-xs btn-ghost hidden">Update Selected</button>
                         </div>
-                        <div class="probability-container">
-                            <div class="prob-header">
-                                <span>Subscription Probability:</span>
-                                <span id="probabilityText" class="prob-val">0%</span>
-                            </div>
-                            <div class="progress-bar-bg">
-                                <div id="probabilityBar" class="progress-bar-fill" style="width: 0%;"></div>
-                            </div>
-                        </div>
-                        <p id="recommendationText" class="recommendation-text"></p>
-                    </div>
-                </div>
+                        <p id="emptyCampaignsMsg" class="empty-note" style="margin-bottom: 10px;">No saved campaign plans in MySQL yet.</p>
+                        <ul id="campaignsList" class="history-list" style="margin-bottom: 16px;"></ul>
 
-                <!-- Prediction History (demonstrating localStorage & event delegation) -->
-                <div class="card history-card">
-                    <div class="history-header">
-                        <h2 class="section-heading">Recent Predictions</h2>
-                        <button id="clearHistoryBtn" type="button" class="btn btn-sm btn-outline">Clear History</button>
+                        <!-- Quick Customer Lead CRUD -->
+                        <span class="mini-section-lbl">Customer Leads Manager (MySQL CRUD)</span>
+                        <div class="crud-row">
+                            <input type="number" id="crudAgeInput" min="17" max="120" value="42" placeholder="Age" style="max-width:74px;">
+                            <input type="text" id="crudJobInput" value="technician" placeholder="Job">
+                            <select id="crudContactSelect" style="max-width:110px;">
+                                <option value="cellular">cellular</option>
+                                <option value="telephone">telephone</option>
+                            </select>
+                            <button id="addLeadBtn" type="button" class="btn btn-xs btn-dark-sm">Add Lead</button>
+                        </div>
+                        <ul id="leadsCrudList" class="history-list" style="margin-bottom: 16px; max-height: 150px;"></ul>
+
+                        <!-- Simulation Audit Log -->
+                        <div class="card-btn-row" style="margin-bottom: 10px;">
+                            <button id="reloadDatasetBtn" type="button" class="btn btn-xs btn-ghost">Reload CSV</button>
+                            <button id="refreshSqlBtn" type="button" class="btn btn-xs btn-ghost">Refresh MySQL</button>
+                        </div>
+                        <div id="sqlStatsSummary" class="sql-stats-bar"></div>
+                        <p id="emptyHistoryMsg" class="empty-note hidden">No simulations logged in MySQL yet.</p>
+                        <ul id="sqlHistoryList" class="history-list"></ul>
                     </div>
-                    <p id="emptyHistoryMsg" class="empty-note">No recent predictions in local storage.</p>
-                    <ul id="historyList" class="history-list">
-                        <!-- Items dynamically appended here -->
-                    </ul>
-                </div>
+                </details>
+
+                <details id="sec-governance" class="bento-card drilldown-card">
+                    <summary class="drilldown-summary">
+                        <span class="card-title">Drill-Down: Model Governance &amp; Audit</span>
+                        <span class="drilldown-hint">Click to expand</span>
+                    </summary>
+                    <div class="drilldown-body">
+                        <div class="card-btn-row" style="margin-bottom: 12px;">
+                            <button id="loadMetricsBtn" type="button" class="btn btn-xs btn-ghost">Run Audit (M)</button>
+                        </div>
+                        <div id="metricsPanel" class="metrics-grid">
+                            <p class="empty-note">Click "Run Audit (M)" to load freshly trained model metrics &amp; leakage checks.</p>
+                        </div>
+                    </div>
+                </details>
             </section>
         </main>
-
-        <!-- Footer with Shortcut Hints -->
-        <footer class="app-footer">
-            <p>
-                <strong>Shortcuts:</strong> Press <kbd>P</kbd> to predict &bull; <kbd>Esc</kbd> to reset &bull; <kbd>M</kbd> to fetch metrics.
-            </p>
-        </footer>
     </div>
 
-    <!-- Application Script -->
-    <script src="script.js"></script>
+    <script src="script.js?v=9"></script>
 </body>
 </html>
