@@ -80,7 +80,11 @@ class TestCampaignPilotAPI(unittest.TestCase):
         self.assertEqual(res_upload.status_code, 400)
 
     def test_ml_scoring_endpoints(self):
-        with patch.object(database, "log_prediction"), patch.object(database, "log_simulation"):
+        with (
+            patch.object(database, "log_prediction"),
+            patch.object(database, "log_predictions_batch") as mock_batch_log,
+            patch.object(database, "log_simulation"),
+        ):
             pred = self.client.post("/predict", json=SAMPLE_CUSTOMER)
             self.assertEqual(pred.status_code, 200)
             self.assertIn(pred.json()["prediction"], ("Yes", "No"))

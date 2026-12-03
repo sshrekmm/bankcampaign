@@ -53,6 +53,7 @@ feature_columns = artifact["feature_columns"]
 # --------------------------------
 
 class Customer(BaseModel):
+    id: Optional[int] = None
     age: int = Field(ge=17, le=120)
     job: str = Field(min_length=1, max_length=64)
     marital: str = Field(min_length=1, max_length=32)
@@ -246,6 +247,7 @@ def predict_customer(customer: Customer):
         contact=customer.contact,
         prediction=pred_label,
         probability=prob,
+        customer_id=customer.id,
     )
 
     return {
@@ -349,7 +351,7 @@ def compare_strategies(request: StrategyComparisonRequest):
         )
 
     records = [c.model_dump(by_alias=True) for c in request.customers]
-    _, probs = _score_customers(records)
+    preds, probs = _score_customers(records)
 
     results = [
         {"customer_number": i + 1, "subscription_probability": prob}
@@ -359,6 +361,25 @@ def compare_strategies(request: StrategyComparisonRequest):
     ai_selected = sorted(
         results, key=lambda x: x["subscription_probability"], reverse=True
     )[: request.max_calls]
+
+    # Log top 5 prioritized customer predictions to predictions_log with customer_id FK
+    top_pred_rows = []
+    for item in ai_selected[:5]:
+        idx = item["customer_number"] - 1
+        cust = request.customers[idx]
+        pred_label = "Yes" if preds[idx] == 1 else "No"
+        top_pred_rows.append(
+            (
+                cust.id,
+                cust.age,
+                cust.job,
+                cust.marital,
+                cust.contact,
+                pred_label,
+                item["subscription_probability"],
+            )
+        )
+    database.log_predictions_batch(top_pred_rows)
 
     random_selected = (
         pd.DataFrame(results)

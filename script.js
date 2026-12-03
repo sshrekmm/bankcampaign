@@ -227,6 +227,7 @@ function updateSentimentIndicator() {
 // ----------------------------------------------------------------------------
 function buildStressedCohort() {
     return activeCohort.map((c) => ({
+        id: c.id ?? null,
         age: c.age,
         job: c.job,
         marital: c.marital,
@@ -611,6 +612,7 @@ function renderSqlAnalytics(summary) {
 
     const pills = [
         `DB Leads: ${summary.total_customers_in_db}`,
+        `Predictions: ${summary.predictions.total}`,
         `Simulations: ${summary.simulations.total}`,
         `Avg Lift: +${summary.simulations.avg_ai_lift} subs`
     ];

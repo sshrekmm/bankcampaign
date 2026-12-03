@@ -5,6 +5,5 @@ scikit-learn==1.9.1
 joblib==1.6.0
 numpy==2.5.5
 pydantic==2.14.3
-pymysql==1.2.4
-cryptography==50.0.2
+mysql-connector-python==26.10.0
 python-multipart

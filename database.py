@@ -1,12 +1,17 @@
 import csv
 import hashlib
 import os
+import ssl
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-import pymysql
-import pymysql.cursors
+# Python 3.15 removed legacy ssl.PROTOCOL_TLSv1* constants referenced by mysql-connector-python
+for _tls_attr in ("PROTOCOL_TLSv1", "PROTOCOL_TLSv1_1", "PROTOCOL_TLSv1_2"):
+    if not hasattr(ssl, _tls_attr):
+        setattr(ssl, _tls_attr, ssl.PROTOCOL_TLS)
+
+import mysql.connector
 
 CSV_PATH = Path(__file__).resolve().parent / "bank-additional-full.csv"
 
@@ -34,13 +39,12 @@ def get_connection(use_db: bool = True):
         "user": MYSQL_USER,
         "password": MYSQL_PASSWORD,
         "charset": "utf8mb4",
-        "cursorclass": pymysql.cursors.DictCursor,
         "autocommit": False,
     }
     if use_db:
         kwargs["database"] = MYSQL_DB
 
-    conn = pymysql.connect(**kwargs)
+    conn = mysql.connector.connect(**kwargs)
     try:
         yield conn
     finally:
@@ -51,8 +55,9 @@ def check_db_health() -> tuple[bool, str]:
     """Verify MySQL connectivity without crashing app startup."""
     try:
         with get_connection(use_db=True) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT 1")
+            with conn.cursor(dictionary=True) as cur:
+                cur.execute("SELECT 1 AS ok")
+                cur.fetchone()
         return True, "connected"
     except Exception as exc:
         return False, str(exc)
@@ -94,7 +99,7 @@ def _needs_schema_upgrade(cur) -> bool:
 def init_db() -> bool:
     """Create normalized MySQL database, foreign-key tables, and sync dataset. Returns True if reloaded."""
     with get_connection(use_db=False) as root_conn:
-        with root_conn.cursor() as cur:
+        with root_conn.cursor(dictionary=True) as cur:
             cur.execute(
                 f"CREATE DATABASE IF NOT EXISTS `{MYSQL_DB}` "
                 "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
@@ -102,7 +107,7 @@ def init_db() -> bool:
         root_conn.commit()
 
     with get_connection(use_db=True) as conn:
-        with conn.cursor() as cur:
+        with conn.cursor(dictionary=True) as cur:
             if _needs_schema_upgrade(cur):
                 cur.execute("SET FOREIGN_KEY_CHECKS = 0")
                 cur.execute("DROP TABLE IF EXISTS predictions_log")
@@ -295,7 +300,7 @@ def sync_customers_from_csv(force_reload: bool = False, max_per_segment: int = 5
 
     with get_connection() as conn:
         try:
-            with conn.cursor() as cur:
+            with conn.cursor(dictionary=True) as cur:
                 cur.execute("SELECT csv_hash, row_count FROM dataset_meta WHERE id = 1")
                 meta = cur.fetchone()
 
@@ -408,7 +413,7 @@ def _format_customer_row(r: dict[str, Any]) -> dict[str, Any]:
 def fetch_customers(segment: str | None = None, limit: int = 500) -> list[dict[str, Any]]:
     """READ customers joined with normalized segments table."""
     with get_connection() as conn:
-        with conn.cursor() as cur:
+        with conn.cursor(dictionary=True) as cur:
             if segment and segment != "All":
                 cur.execute(
                     """
@@ -439,7 +444,7 @@ def fetch_customers(segment: str | None = None, limit: int = 500) -> list[dict[s
 def create_customer(data: dict[str, Any], segment_name: str | None = None) -> dict[str, Any]:
     """CREATE a new customer lead in MySQL."""
     with get_connection() as conn:
-        with conn.cursor() as cur:
+        with conn.cursor(dictionary=True) as cur:
             seg_id = _resolve_segment_id(cur, segment_name, fallback_row=data)
             cur.execute(
                 """
@@ -513,7 +518,7 @@ def update_customer(customer_id: int, updates: dict[str, Any]) -> dict[str, Any]
     }
 
     with get_connection() as conn:
-        with conn.cursor() as cur:
+        with conn.cursor(dictionary=True) as cur:
             cur.execute("SELECT id FROM customers WHERE id = %s", (customer_id,))
             if not cur.fetchone():
                 return None
@@ -555,7 +560,7 @@ def update_customer(customer_id: int, updates: dict[str, Any]) -> dict[str, Any]
 def delete_customer(customer_id: int) -> bool:
     """DELETE a customer lead from MySQL."""
     with get_connection() as conn:
-        with conn.cursor() as cur:
+        with conn.cursor(dictionary=True) as cur:
             cur.execute("DELETE FROM customers WHERE id = %s", (customer_id,))
             deleted = cur.rowcount > 0
         conn.commit()
@@ -568,14 +573,14 @@ def delete_customer(customer_id: int) -> bool:
 def fetch_campaigns() -> list[dict[str, Any]]:
     """READ saved CMO campaign plans joined with segments."""
     with get_connection() as conn:
-        with conn.cursor() as cur:
+        with conn.cursor(dictionary=True) as cur:
             cur.execute(
                 """
                 SELECT cp.id, cp.name, COALESCE(s.name, 'All') AS segment,
                        cp.tv_radio_spend, cp.meta_spend, cp.google_spend,
                        cp.avg_deposit, cp.cost_per_call, cp.fixed_ops,
                        cp.max_calls, cp.repo_rate, cp.cpi,
-                       DATE_FORMAT(cp.updated_at, '%%Y-%%m-%%d %%H:%%i:%%s') AS updated_at
+                       DATE_FORMAT(cp.updated_at, '%Y-%m-%d %H:%i:%s') AS updated_at
                 FROM campaigns cp
                 LEFT JOIN segments s ON cp.segment_id = s.id
                 ORDER BY cp.id DESC
@@ -587,7 +592,7 @@ def fetch_campaigns() -> list[dict[str, Any]]:
 def create_campaign(data: dict[str, Any]) -> dict[str, Any]:
     """CREATE a new CMO campaign spend & capacity plan in MySQL."""
     with get_connection() as conn:
-        with conn.cursor() as cur:
+        with conn.cursor(dictionary=True) as cur:
             seg_name = data.get("segment")
             seg_id = _resolve_segment_id(cur, seg_name) if seg_name and seg_name != "All" else None
             cur.execute(
@@ -618,7 +623,7 @@ def create_campaign(data: dict[str, Any]) -> dict[str, Any]:
                        cp.tv_radio_spend, cp.meta_spend, cp.google_spend,
                        cp.avg_deposit, cp.cost_per_call, cp.fixed_ops,
                        cp.max_calls, cp.repo_rate, cp.cpi,
-                       DATE_FORMAT(cp.updated_at, '%%Y-%%m-%%d %%H:%%i:%%s') AS updated_at
+                       DATE_FORMAT(cp.updated_at, '%Y-%m-%d %H:%i:%s') AS updated_at
                 FROM campaigns cp
                 LEFT JOIN segments s ON cp.segment_id = s.id
                 WHERE cp.id = %s
@@ -646,7 +651,7 @@ def update_campaign(campaign_id: int, updates: dict[str, Any]) -> dict[str, Any]
     ]
 
     with get_connection() as conn:
-        with conn.cursor() as cur:
+        with conn.cursor(dictionary=True) as cur:
             cur.execute("SELECT id FROM campaigns WHERE id = %s", (campaign_id,))
             if not cur.fetchone():
                 return None
@@ -678,7 +683,7 @@ def update_campaign(campaign_id: int, updates: dict[str, Any]) -> dict[str, Any]
                        cp.tv_radio_spend, cp.meta_spend, cp.google_spend,
                        cp.avg_deposit, cp.cost_per_call, cp.fixed_ops,
                        cp.max_calls, cp.repo_rate, cp.cpi,
-                       DATE_FORMAT(cp.updated_at, '%%Y-%%m-%%d %%H:%%i:%%s') AS updated_at
+                       DATE_FORMAT(cp.updated_at, '%Y-%m-%d %H:%i:%s') AS updated_at
                 FROM campaigns cp
                 LEFT JOIN segments s ON cp.segment_id = s.id
                 WHERE cp.id = %s
@@ -693,7 +698,7 @@ def update_campaign(campaign_id: int, updates: dict[str, Any]) -> dict[str, Any]
 def delete_campaign(campaign_id: int) -> bool:
     """DELETE a CMO campaign plan from MySQL."""
     with get_connection() as conn:
-        with conn.cursor() as cur:
+        with conn.cursor(dictionary=True) as cur:
             cur.execute("DELETE FROM campaigns WHERE id = %s", (campaign_id,))
             deleted = cur.rowcount > 0
         conn.commit()
@@ -714,7 +719,7 @@ def log_prediction(
 ) -> None:
     """Persist a single prediction to MySQL."""
     with get_connection() as conn:
-        with conn.cursor() as cur:
+        with conn.cursor(dictionary=True) as cur:
             cur.execute(
                 """
                 INSERT INTO predictions_log (
@@ -722,6 +727,23 @@ def log_prediction(
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 (customer_id, age, job, marital, contact, prediction, probability),
+            )
+        conn.commit()
+
+
+def log_predictions_batch(rows: list[tuple[int | None, int, str, str, str, str, float]]) -> None:
+    """Persist a batch of scored customer predictions to MySQL."""
+    if not rows:
+        return
+    with get_connection() as conn:
+        with conn.cursor(dictionary=True) as cur:
+            cur.executemany(
+                """
+                INSERT INTO predictions_log (
+                    customer_id, age, job, marital, contact, prediction, subscription_probability
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """,
+                rows,
             )
         conn.commit()
 
@@ -737,7 +759,7 @@ def log_simulation(
 ) -> None:
     """Persist a campaign simulation or strategy comparison run to MySQL."""
     with get_connection() as conn:
-        with conn.cursor() as cur:
+        with conn.cursor(dictionary=True) as cur:
             cur.execute(
                 """
                 INSERT INTO campaign_simulations (
@@ -761,7 +783,7 @@ def log_simulation(
 def get_analytics_summary() -> dict[str, Any]:
     """Return MySQL-aggregated analytics across segments, customers, campaigns, and simulations."""
     with get_connection() as conn:
-        with conn.cursor() as cur:
+        with conn.cursor(dictionary=True) as cur:
             cur.execute("SELECT COUNT(*) AS cnt FROM customers")
             total_customers = cur.fetchone()["cnt"]
 
@@ -804,7 +826,7 @@ def get_analytics_summary() -> dict[str, Any]:
 
             cur.execute(
                 """
-                SELECT id, DATE_FORMAT(created_at, '%%Y-%%m-%%d %%H:%%i:%%s') AS created_at,
+                SELECT id, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS created_at,
                        endpoint, total_customers, max_calls,
                        expected_subscriptions, random_expected_subscriptions, estimated_difference
                 FROM campaign_simulations
