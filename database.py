@@ -98,13 +98,18 @@ def _needs_schema_upgrade(cur) -> bool:
 
 def init_db() -> bool:
     """Create normalized MySQL database, foreign-key tables, and sync dataset. Returns True if reloaded."""
-    with get_connection(use_db=False) as root_conn:
-        with root_conn.cursor(dictionary=True) as cur:
-            cur.execute(
-                f"CREATE DATABASE IF NOT EXISTS `{MYSQL_DB}` "
-                "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-            )
-        root_conn.commit()
+    try:
+        with get_connection(use_db=False) as root_conn:
+            with root_conn.cursor(dictionary=True) as cur:
+                cur.execute(
+                    f"CREATE DATABASE IF NOT EXISTS `{MYSQL_DB}` "
+                    "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+                )
+            root_conn.commit()
+    except Exception:
+        # Free cloud MySQL hosts (e.g. Clever Cloud, FreeSQLDatabase) pre-create MYSQL_DB
+        # and restrict CREATE DATABASE privileges; proceed directly to use_db=True.
+        pass
 
     with get_connection(use_db=True) as conn:
         with conn.cursor(dictionary=True) as cur:
