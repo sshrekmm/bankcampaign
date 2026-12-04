@@ -133,7 +133,7 @@ const deletingCampaignIds = new Set();
 // ----------------------------------------------------------------------------
 const getActiveApiUrl = () => {
     if (apiUrlSelect.value === "custom") {
-        return customApiInput.value.trim().replace(/\/+$/, "") || "http://127.0.0.1:8000";
+        return customApiInput.value.trim().replace(/\/+$/, "") || "https://bankcampaign.onrender.com";
     }
     return apiUrlSelect.value;
 };
