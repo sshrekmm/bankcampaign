@@ -737,12 +737,12 @@ def create_campaign(data: dict[str, Any]) -> dict[str, Any]:
                        cp.tv_radio_spend, cp.meta_spend, cp.google_spend,
                        cp.avg_deposit, cp.cost_per_call, cp.fixed_ops,
                        cp.max_calls, cp.repo_rate, cp.cpi,
-                       DATE_FORMAT(cp.updated_at, '%Y-%m-%d %H:%i:%s') AS updated_at
+                       DATE_FORMAT(cp.updated_at, %s) AS updated_at
                 FROM campaigns cp
                 LEFT JOIN segments s ON cp.segment_id = s.id
                 WHERE cp.id = %s
                 """,
-                (new_id,),
+                ("%Y-%m-%d %H:%i:%s", new_id),
             )
             row = cur.fetchone()
         conn.commit()
@@ -797,12 +797,12 @@ def update_campaign(campaign_id: int, updates: dict[str, Any]) -> dict[str, Any]
                        cp.tv_radio_spend, cp.meta_spend, cp.google_spend,
                        cp.avg_deposit, cp.cost_per_call, cp.fixed_ops,
                        cp.max_calls, cp.repo_rate, cp.cpi,
-                       DATE_FORMAT(cp.updated_at, '%Y-%m-%d %H:%i:%s') AS updated_at
+                       DATE_FORMAT(cp.updated_at, %s) AS updated_at
                 FROM campaigns cp
                 LEFT JOIN segments s ON cp.segment_id = s.id
                 WHERE cp.id = %s
                 """,
-                (campaign_id,),
+                ("%Y-%m-%d %H:%i:%s", campaign_id),
             )
             row = cur.fetchone()
         conn.commit()
