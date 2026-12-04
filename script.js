@@ -15,6 +15,19 @@ const sidebarNav = document.querySelector("#sidebarNav");
 
 const apiUrlSelect = document.querySelector("#apiUrlSelect");
 const customApiInput = document.querySelector("#customApiInput");
+const rankedCallListBody = document.querySelector("#rankedCallListBody");
+const exportCallListBtn = document.querySelector("#exportCallListBtn");
+const callListNote = document.querySelector("#callListNote");
+const predictAgeInput = document.querySelector("#predictAgeInput");
+const predictJobSelect = document.querySelector("#predictJobSelect");
+const predictMaritalSelect = document.querySelector("#predictMaritalSelect");
+const predictEducationSelect = document.querySelector("#predictEducationSelect");
+const predictContactSelect = document.querySelector("#predictContactSelect");
+const predictPoutcomeSelect = document.querySelector("#predictPoutcomeSelect");
+const predictOneBtn = document.querySelector("#predictOneBtn");
+const predictOneResult = document.querySelector("#predictOneResult");
+const validationCurveBars = document.querySelector("#validationCurveBars");
+const modelComparisonBody = document.querySelector("#modelComparisonBody");
 const segmentSelect = document.querySelector("#segmentSelect");
 const uploadCsvBtn = document.querySelector("#uploadCsvBtn");
 const csvFileInput = document.querySelector("#csvFileInput");
@@ -324,33 +337,109 @@ function renderSpendAnalytics(callOpsCost, estNetRevenue) {
         spendColumnsChart.append(col);
     });
 
-    // 2. Horizontal Spend by Channel Bars
+    // 2. Spend Analytics Solid Pie Chart
     channelBarsWrapper.replaceChildren();
-    channels.forEach((ch) => {
-        const widthPct = Math.max(6, Math.round((ch.amount / maxAmount) * 100));
+    const pieColors = ["#7c5dfa", "#ff4820", "#0284c7", "#16a34a"];
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", "0 0 220 220");
+    svg.setAttribute("class", "spend-pie-svg");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Spend Analytics Pie Chart");
 
-        const row = document.createElement("div");
-        row.className = "ch-row";
+    const cx = 110;
+    const cy = 110;
+    const r = 102;
+
+    if (totalSpend <= 0) {
+        const emptyCircle = document.createElementNS(svgNS, "circle");
+        emptyCircle.setAttribute("cx", String(cx));
+        emptyCircle.setAttribute("cy", String(cy));
+        emptyCircle.setAttribute("r", String(r));
+        emptyCircle.setAttribute("fill", "#e5e9f0");
+        svg.append(emptyCircle);
+    } else {
+        const nonZero = channels
+            .map((ch, idx) => ({ ...ch, color: pieColors[idx % pieColors.length] }))
+            .filter((ch) => ch.amount > 0);
+
+        if (nonZero.length === 1) {
+            const fullCircle = document.createElementNS(svgNS, "circle");
+            fullCircle.setAttribute("cx", String(cx));
+            fullCircle.setAttribute("cy", String(cy));
+            fullCircle.setAttribute("r", String(r));
+            fullCircle.setAttribute("fill", nonZero[0].color);
+            svg.append(fullCircle);
+        } else {
+            let startAngle = -Math.PI / 2;
+            nonZero.forEach((ch) => {
+                const fraction = ch.amount / totalSpend;
+                const sliceAngle = fraction * 2 * Math.PI;
+                const endAngle = startAngle + sliceAngle;
+
+                const x1 = cx + r * Math.cos(startAngle);
+                const y1 = cy + r * Math.sin(startAngle);
+                const x2 = cx + r * Math.cos(endAngle);
+                const y2 = cy + r * Math.sin(endAngle);
+                const largeArc = sliceAngle > Math.PI ? 1 : 0;
+
+                const path = document.createElementNS(svgNS, "path");
+                path.setAttribute(
+                    "d",
+                    `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`
+                );
+                path.setAttribute("fill", ch.color);
+                path.setAttribute("stroke", "#ffffff");
+                path.setAttribute("stroke-width", "2");
+                svg.append(path);
+
+                const pct = Math.round(fraction * 100);
+                if (pct >= 8) {
+                    const midAngle = startAngle + sliceAngle / 2;
+                    const lx = cx + (r * 0.62) * Math.cos(midAngle);
+                    const ly = cy + (r * 0.62) * Math.sin(midAngle);
+                    const txt = document.createElementNS(svgNS, "text");
+                    txt.setAttribute("x", lx.toFixed(1));
+                    txt.setAttribute("y", ly.toFixed(1));
+                    txt.setAttribute("text-anchor", "middle");
+                    txt.setAttribute("dominant-baseline", "central");
+                    txt.setAttribute("class", "pie-slice-pct");
+                    txt.textContent = `${pct}%`;
+                    svg.append(txt);
+                }
+
+                startAngle = endAngle;
+            });
+        }
+    }
+
+    const legend = document.createElement("div");
+    legend.className = "spend-pie-legend";
+    channels.forEach((ch, idx) => {
+        const sharePct = totalSpend > 0 ? Math.round((ch.amount / totalSpend) * 100) : 0;
+        const item = document.createElement("div");
+        item.className = "pie-legend-item";
+
+        const dot = document.createElement("span");
+        dot.className = "pie-legend-dot";
+        dot.style.backgroundColor = pieColors[idx % pieColors.length];
 
         const nameEl = document.createElement("span");
-        nameEl.className = "ch-name";
+        nameEl.className = "pie-legend-name";
         nameEl.textContent = ch.name;
 
-        const barBg = document.createElement("div");
-        barBg.className = "ch-bar-bg";
-
-        const barFill = document.createElement("div");
-        barFill.className = ch.lead ? "ch-bar-fill lead-channel" : "ch-bar-fill";
-        barFill.style.width = `${widthPct}%`;
-        barBg.append(barFill);
-
         const valEl = document.createElement("span");
-        valEl.className = "ch-val";
-        valEl.textContent = formatCompactINR(ch.amount);
+        valEl.className = "pie-legend-val";
+        valEl.textContent = `${sharePct}% · ${formatCompactINR(ch.amount)}`;
 
-        row.append(nameEl, barBg, valEl);
-        channelBarsWrapper.append(row);
+        item.append(dot, nameEl, valEl);
+        legend.append(item);
     });
+
+    const pieWrap = document.createElement("div");
+    pieWrap.className = "spend-pie-container";
+    pieWrap.append(svg, legend);
+    channelBarsWrapper.append(pieWrap);
 
     // 3. Estimated Revenue & ROAS Summary
     const roas = totalSpend > 0 ? (estNetRevenue / totalSpend).toFixed(2) : "0.00";
@@ -529,7 +618,13 @@ async function loadSqlCohort() {
         statusP.textContent = `Loaded ${total} records from MySQL (${segmentSelect.value}).`;
 
         renderLeadsCrudList();
-        await Promise.all([runRoiSimulation(), analyzeDiminishingReturns(), fetchCampaigns()]);
+        await Promise.all([
+            runRoiSimulation(),
+            analyzeDiminishingReturns(),
+            fetchCampaigns(),
+            fetchValidationLiftCurve(),
+            fetchModelComparison()
+        ]);
     } catch (err) {
         statusP.className = "status-inline error";
         statusP.textContent = `Could not load MySQL cohort: ${err.message}`;
@@ -916,7 +1011,7 @@ async function addNewLead() {
         crudNameInput.value = "";
         crudPhoneInput.value = "";
         crudAgeInput.value = "";
-        crudJobInput.value = "";
+        crudJobInput.selectedIndex = 0;
         statusP.className = "status-inline ready";
         statusP.textContent = `Added customer "${name}" (${job}, ${age}y) to MySQL.`;
         await loadSqlCohort();
@@ -1125,6 +1220,182 @@ function updateKpiAndGauges(data, macroFactor = 1.0) {
         : `+${liftRelPct.toFixed(1)}% vs normal`;
 
     renderSpendAnalytics(totalCallCost, estNetRevenue);
+    renderRankedCallList(data, macroFactor);
+}
+
+let lastRankedRows = [];
+
+function renderRankedCallList(data, macroFactor = 1.0) {
+    if (!rankedCallListBody) return;
+    const selected = data?.AI_strategy?.selected_customers || [];
+    const avgDeposit = Math.max(0, Number(avgDepositInput.value) || 0);
+    const costPerCall = Math.max(0, Number(costPerCallInput.value) || 0);
+
+    lastRankedRows = selected.map((item, idx) => {
+        const cust = activeCohort[item.customer_number - 1] || {};
+        const probPct = Math.min(100, item.subscription_probability * macroFactor);
+        const expProfit = ((probPct / 100) * avgDeposit * BANK_NIM_RATE) - costPerCall;
+        return {
+            rank: idx + 1,
+            id: cust.id ?? item.customer_number,
+            name: cust.name || `Lead #${cust.id ?? item.customer_number}`,
+            segment: cust.segment || "Unknown",
+            probPct: Number(probPct.toFixed(2)),
+            expProfit: Math.round(expProfit)
+        };
+    });
+
+    rankedCallListBody.replaceChildren();
+    if (lastRankedRows.length === 0) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td colspan="6" class="empty-note">No prioritized leads available.</td>`;
+        rankedCallListBody.append(tr);
+        return;
+    }
+
+    lastRankedRows.slice(0, 50).forEach((row) => {
+        const tr = document.createElement("tr");
+        const profitPrefix = row.expProfit >= 0 ? "+" : "";
+        [
+            `#${row.rank}`,
+            row.id,
+            row.name,
+            row.segment,
+            `${row.probPct.toFixed(1)}%`,
+            `${profitPrefix}${formatINR(row.expProfit)}`
+        ].forEach((val) => {
+            const td = document.createElement("td");
+            td.textContent = val;
+            tr.append(td);
+        });
+        rankedCallListBody.append(tr);
+    });
+
+    if (callListNote) {
+        const breakEvenPct = avgDeposit > 0 ? ((costPerCall / (avgDeposit * BANK_NIM_RATE)) * 100).toFixed(1) : "0.0";
+        callListNote.textContent = `Showing top ${Math.min(50, lastRankedRows.length)} of ${lastRankedRows.length} calls (break-even prob: ${breakEvenPct}%)`;
+    }
+}
+
+function exportRankedCallListCsv() {
+    if (!lastRankedRows.length) return;
+    const header = ["Rank", "Customer ID", "Name", "Segment", "Probability (%)", "Expected Profit (INR)"];
+    const lines = [
+        header,
+        ...lastRankedRows.map((r) => [r.rank, r.id, r.name, r.segment, r.probPct, r.expProfit])
+    ];
+    const csv = lines.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `campaignpilot_ranked_call_list_${Date.now()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+}
+
+async function scoreSingleCustomer() {
+    if (!predictOneBtn || !predictOneResult) return;
+    const apiUrl = getActiveApiUrl();
+    const template = activeCohort[0] || {};
+    const payload = {
+        age: Math.max(17, Math.min(120, parseInt(predictAgeInput.value, 10) || 35)),
+        job: predictJobSelect.value,
+        marital: predictMaritalSelect.value,
+        education: predictEducationSelect.value,
+        default: template.default || "no",
+        housing: template.housing || "yes",
+        loan: template.loan || "no",
+        contact: predictContactSelect.value,
+        month: template.month || "may",
+        day_of_week: template.day_of_week || "mon",
+        campaign: 2,
+        pdays: 999,
+        previous: 0,
+        poutcome: predictPoutcomeSelect.value,
+        "emp.var.rate": template["emp.var.rate"] ?? 1.1,
+        "cons.price.idx": template["cons.price.idx"] ?? 93.994,
+        "cons.conf.idx": template["cons.conf.idx"] ?? -36.4,
+        euribor3m: template.euribor3m ?? 4.857,
+        nr_employed: template.nr_employed ?? 5191.0
+    };
+
+    predictOneBtn.disabled = true;
+    predictOneResult.textContent = "Scoring customer...";
+    try {
+        const res = await fetch(`${apiUrl}/predict`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        predictOneResult.textContent = `Prediction: ${data.prediction} — Subscription Probability: ${data.subscription_probability}%`;
+    } catch (err) {
+        predictOneResult.textContent = `Prediction failed: ${err.message}`;
+    } finally {
+        predictOneBtn.disabled = false;
+    }
+}
+
+async function fetchValidationLiftCurve() {
+    if (!validationCurveBars) return;
+    const apiUrl = getActiveApiUrl();
+    const seg = encodeURIComponent(segmentSelect.value);
+    try {
+        const res = await fetch(`${apiUrl}/validation/lift-curve?segment=${seg}&limit=500`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const curve = data.curve || [];
+        validationCurveBars.replaceChildren();
+        curve.filter((pt) => pt.share_pct <= 50 || pt.share_pct === 100).forEach((pt) => {
+            const row = document.createElement("div");
+            row.className = "val-bar-row";
+            const lbl = document.createElement("span");
+            lbl.textContent = `Top ${pt.share_pct}%`;
+            const track = document.createElement("div");
+            track.className = "val-bar-track";
+            const fill = document.createElement("div");
+            fill.className = "val-bar-fill";
+            fill.style.width = `${Math.min(100, pt.model_capture_pct)}%`;
+            track.append(fill);
+            const stat = document.createElement("span");
+            stat.textContent = `${pt.model_capture_pct}% (${pt.response_rate_pct}% CR)`;
+            row.append(lbl, track, stat);
+            validationCurveBars.append(row);
+        });
+    } catch {
+        // Non-critical validation widget
+    }
+}
+
+async function fetchModelComparison() {
+    if (!modelComparisonBody) return;
+    const apiUrl = getActiveApiUrl();
+    try {
+        const res = await fetch(`${apiUrl}/model-comparison`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const models = data.models || [];
+        modelComparisonBody.replaceChildren();
+        models.forEach((m) => {
+            const tr = document.createElement("tr");
+            [
+                m.model_name,
+                `${m.accuracy}%`,
+                `${m.precision}%`,
+                `${m.recall}%`,
+                `${m.f1_score}%`
+            ].forEach((val) => {
+                const td = document.createElement("td");
+                td.textContent = val;
+                tr.append(td);
+            });
+            modelComparisonBody.append(tr);
+        });
+    } catch {
+        // Ignore if unavailable
+    }
 }
 
 // ----------------------------------------------------------------------------
@@ -1151,7 +1422,8 @@ async function analyzeDiminishingReturns() {
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
                         customers: stressedCustomers,
-                        max_calls: tier.calls
+                        max_calls: tier.calls,
+                        log_run: false
                     })
                 }).then((r) => {
                     if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -1324,6 +1596,8 @@ loadMetricsBtn.addEventListener("click", fetchModelOverview);
 refreshSqlBtn.addEventListener("click", fetchSqlAnalytics);
 reloadDatasetBtn.addEventListener("click", reloadDatasetFromCsv);
 exportBriefBtn.addEventListener("click", exportCmoBrief);
+if (exportCallListBtn) exportCallListBtn.addEventListener("click", exportRankedCallListCsv);
+if (predictOneBtn) predictOneBtn.addEventListener("click", scoreSingleCustomer);
 
 saveCampaignBtn.addEventListener("click", createCampaignPlan);
 updateCampaignBtn.addEventListener("click", updateSelectedCampaignPlan);
@@ -1461,15 +1735,20 @@ function markDataFresh() {
     clockP.textContent = `Data as of ${formatAsOfTimestamp(new Date())}`;
     clockP.classList.remove("stale");
     if (navigator.onLine) {
-        networkStatus.textContent = "Fresh";
-        networkStatus.className = "net-chip online";
+        networkStatus.textContent = "";
+        networkStatus.className = "net-dot online";
+        networkStatus.setAttribute("aria-label", "Live");
+        networkStatus.title = "Live";
     }
 }
 
 function markDataStale(reason = "Stale") {
     clockP.classList.add("stale");
-    networkStatus.textContent = reason;
-    networkStatus.className = "net-chip stale";
+    const isFailed = /error|offline|fail/i.test(reason);
+    networkStatus.textContent = "";
+    networkStatus.className = isFailed ? "net-dot failed" : "net-dot stale";
+    networkStatus.setAttribute("aria-label", reason);
+    networkStatus.title = reason;
 }
 
 function checkFreshness() {

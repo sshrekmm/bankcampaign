@@ -61,6 +61,10 @@ class TestCampaignPilotAPI(unittest.TestCase):
         res_age = self.client.post("/predict", json=bad_customer)
         self.assertEqual(res_age.status_code, 422)
 
+        bad_job = {**SAMPLE_CUSTOMER, "job": "Technician"}
+        res_job = self.client.post("/predict", json=bad_job)
+        self.assertEqual(res_job.status_code, 422)
+
         # max_calls exceeding customer count must return HTTP 400
         res_cmp = self.client.post(
             "/compare-strategies",
@@ -104,6 +108,43 @@ class TestCampaignPilotAPI(unittest.TestCase):
             self.assertEqual(cmp_res.status_code, 200)
             self.assertIn("estimated_difference", cmp_res.json())
 
+        # A7: DB logging failure must not break /predict
+        with patch.object(database, "log_prediction", side_effect=RuntimeError("MySQL down")):
+            res_down = self.client.post("/predict", json=SAMPLE_CUSTOMER)
+            self.assertEqual(res_down.status_code, 200)
+
+    def test_encoded_numeric_features_present(self):
+        # A2: Verify all 9 numeric model features are present and non-zero/exact in encoded input
+        captured = {}
+        orig_predict_proba = main.model.predict_proba
+
+        def spy_predict_proba(df):
+            captured["df"] = df
+            return orig_predict_proba(df)
+
+        with (
+            patch.object(main.model, "predict_proba", side_effect=spy_predict_proba),
+            patch.object(database, "log_prediction"),
+        ):
+            res = self.client.post("/predict", json=SAMPLE_CUSTOMER)
+            self.assertEqual(res.status_code, 200)
+
+        df = captured["df"]
+        expected_numeric = {
+            "age": 35,
+            "campaign": 2,
+            "pdays": 999,
+            "previous": 0,
+            "emp.var.rate": 1.1,
+            "cons.price.idx": 93.994,
+            "cons.conf.idx": -36.4,
+            "euribor3m": 4.857,
+            "nr.employed": 5191.0,
+        }
+        for col, val in expected_numeric.items():
+            self.assertIn(col, df.columns)
+            self.assertEqual(float(df.iloc[0][col]), float(val))
+
     def test_campaign_crud_routes(self):
         store: dict[int, dict] = {}
 
@@ -131,7 +172,10 @@ class TestCampaignPilotAPI(unittest.TestCase):
             patch.object(database, "delete_campaign", side_effect=fake_delete),
         ):
             # Create
-            c_res = self.client.post("/campaigns", json={"name": "Q4 Senior FD", "max_calls": 20})
+            c_res = self.client.post(
+                "/campaigns",
+                json={"name": "Q4 Senior FD", "max_calls": 20},
+            )
             self.assertEqual(c_res.status_code, 201)
             self.assertEqual(c_res.json()["campaign"]["name"], "Q4 Senior FD")
 
@@ -141,14 +185,20 @@ class TestCampaignPilotAPI(unittest.TestCase):
             self.assertEqual(len(r_res.json()["campaigns"]), 1)
 
             # Update
-            u_res = self.client.put("/campaigns/1", json={"tv_radio_spend": 200000})
+            u_res = self.client.put(
+                "/campaigns/1",
+                json={"tv_radio_spend": 200000},
+            )
             self.assertEqual(u_res.status_code, 200)
             self.assertEqual(u_res.json()["campaign"]["tv_radio_spend"], 200000)
 
             # Delete
             d_res = self.client.delete("/campaigns/1")
             self.assertEqual(d_res.status_code, 200)
-            self.assertEqual(self.client.delete("/campaigns/1").status_code, 404)
+            self.assertEqual(
+                self.client.delete("/campaigns/1").status_code,
+                404,
+            )
 
     def test_customer_crud_routes(self):
         leads: dict[int, dict] = {}
@@ -176,24 +226,36 @@ class TestCampaignPilotAPI(unittest.TestCase):
             patch.object(database, "update_customer", side_effect=fake_update),
             patch.object(database, "delete_customer", side_effect=fake_delete),
         ):
-            c_res = self.client.post("/customers", json=SAMPLE_CUSTOMER)
+            c_res = self.client.post(
+                "/customers",
+                json=SAMPLE_CUSTOMER,
+            )
             self.assertEqual(c_res.status_code, 201)
 
             invalid_customer = {k: v for k, v in SAMPLE_CUSTOMER.items() if k != "name"}
-            bad_res = self.client.post("/customers", json=invalid_customer)
+            bad_res = self.client.post(
+                "/customers",
+                json=invalid_customer,
+            )
             self.assertEqual(bad_res.status_code, 422)
 
             r_res = self.client.get("/customers")
             self.assertEqual(r_res.status_code, 200)
             self.assertEqual(r_res.json()["count"], 1)
 
-            u_res = self.client.put("/customers/101", json={"contact": "telephone"})
+            u_res = self.client.put(
+                "/customers/101",
+                json={"contact": "telephone"},
+            )
             self.assertEqual(u_res.status_code, 200)
             self.assertEqual(u_res.json()["customer"]["contact"], "telephone")
 
             d_res = self.client.delete("/customers/101")
             self.assertEqual(d_res.status_code, 200)
-            self.assertEqual(self.client.delete("/customers/101").status_code, 404)
+            self.assertEqual(
+                self.client.delete("/customers/101").status_code,
+                404,
+            )
 
     def test_rbi_rate_endpoint(self):
         res = self.client.get("/macro/rbi-rate")
@@ -202,6 +264,23 @@ class TestCampaignPilotAPI(unittest.TestCase):
         self.assertIn("repo_rate", data)
         self.assertIsInstance(data["repo_rate"], (int, float))
         self.assertIn(data.get("source"), ("live-rbi", "fallback"))
+
+    def test_model_comparison_and_validation_endpoints(self):
+        comp_res = self.client.get("/model-comparison")
+        self.assertEqual(comp_res.status_code, 200)
+        models = comp_res.json()["models"]
+        self.assertGreaterEqual(len(models), 3)
+
+        sample_rows = [
+            {**SAMPLE_CUSTOMER, "id": 1, "actual_outcome": 0},
+            {**SAMPLE_CUSTOMER, "id": 2, "age": 65, "job": "retired", "poutcome": "success", "actual_outcome": 1},
+        ]
+        with patch.object(database, "fetch_customers", return_value=sample_rows):
+            lift_res = self.client.get("/validation/lift-curve")
+            self.assertEqual(lift_res.status_code, 200)
+            lift_data = lift_res.json()
+            self.assertEqual(lift_data["total_evaluated"], 2)
+            self.assertEqual(len(lift_data["curve"]), 10)
 
 
 if __name__ == "__main__":

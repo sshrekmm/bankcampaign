@@ -1,6 +1,9 @@
+import json
+import logging
+import os
 import threading
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 import joblib
 import pandas as pd
@@ -12,15 +15,24 @@ from pydantic import BaseModel, Field
 import database
 import trainer
 
+logger = logging.getLogger("campaignpilot")
+
 # --------------------------------
 # 1. Create FastAPI application
 # --------------------------------
 
 app = FastAPI(title="CampaignPilot")
 
+_default_origins = [
+    "https://bankcampaign.onrender.com",
+    "http://127.0.0.1:8000",
+    "http://localhost:8000",
+]
+_extra_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_default_origins + _extra_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -28,48 +40,85 @@ app.add_middleware(
 
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_PATH = BASE_DIR / "bankreach_random_forest_model.joblib"
+MODEL_COMPARISON_PATH = BASE_DIR / "model_comparison.json"
 _model_lock = threading.RLock()
 _db_startup_error: Optional[str] = None
 
 try:
-    _dataset_changed = database.init_db()
+    database.init_db()
 except Exception as exc:
-    _dataset_changed = False
     _db_startup_error = str(exc)
 
-if _dataset_changed or not MODEL_PATH.exists():
-    artifact = trainer.train_model_from_csv(database.CSV_PATH)
-else:
-    artifact = joblib.load(MODEL_PATH)
-    if "metrics" not in artifact and database.CSV_PATH.exists():
-        artifact = trainer.train_model_from_csv(database.CSV_PATH)
+if not MODEL_PATH.exists():
+    raise RuntimeError(f"Saved model artifact not found at {MODEL_PATH}")
 
+artifact = joblib.load(MODEL_PATH)
 model = artifact["model"]
 feature_columns = artifact["feature_columns"]
+
+# Seed model_comparison runs into MySQL if available
+if MODEL_COMPARISON_PATH.exists():
+    try:
+        _comp_runs = json.loads(MODEL_COMPARISON_PATH.read_text(encoding="utf-8"))
+        database.upsert_model_runs(_comp_runs)
+    except Exception:
+        pass
 
 
 # --------------------------------
 # 2. Pydantic Schemas with Validation
 # --------------------------------
 
+JobType = Literal[
+    "admin.",
+    "blue-collar",
+    "entrepreneur",
+    "housemaid",
+    "management",
+    "retired",
+    "self-employed",
+    "services",
+    "student",
+    "technician",
+    "unemployed",
+    "unknown",
+]
+MaritalType = Literal["divorced", "married", "single", "unknown"]
+EducationType = Literal[
+    "basic.4y",
+    "basic.6y",
+    "basic.9y",
+    "high.school",
+    "illiterate",
+    "professional.course",
+    "university.degree",
+    "unknown",
+]
+BinaryUnknownType = Literal["no", "yes", "unknown"]
+ContactType = Literal["cellular", "telephone"]
+MonthType = Literal["mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+DayOfWeekType = Literal["mon", "tue", "wed", "thu", "fri"]
+PoutcomeType = Literal["failure", "nonexistent", "success"]
+
+
 class Customer(BaseModel):
     id: Optional[int] = None
     name: Optional[str] = Field(default=None, max_length=120)
     phone: Optional[str] = Field(default="", max_length=24)
     age: int = Field(ge=17, le=120)
-    job: str = Field(min_length=1, max_length=64)
-    marital: str = Field(min_length=1, max_length=32)
-    education: str = Field(min_length=1, max_length=64)
-    default: str = Field(min_length=1, max_length=32)
-    housing: str = Field(min_length=1, max_length=32)
-    loan: str = Field(min_length=1, max_length=32)
-    contact: str = Field(min_length=1, max_length=32)
-    month: str = Field(min_length=1, max_length=16)
-    day_of_week: str = Field(min_length=1, max_length=16)
+    job: JobType
+    marital: MaritalType
+    education: EducationType
+    default: BinaryUnknownType
+    housing: BinaryUnknownType
+    loan: BinaryUnknownType
+    contact: ContactType
+    month: MonthType
+    day_of_week: DayOfWeekType
     campaign: int = Field(ge=1)
     pdays: int = Field(ge=0)
     previous: int = Field(ge=0)
-    poutcome: str = Field(min_length=1, max_length=32)
+    poutcome: PoutcomeType
 
     emp_var_rate: float = Field(alias="emp.var.rate")
     cons_price_idx: float = Field(alias="cons.price.idx")
@@ -91,19 +140,19 @@ class CustomerUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     phone: Optional[str] = Field(default=None, max_length=24)
     age: Optional[int] = Field(default=None, ge=17, le=120)
-    job: Optional[str] = None
-    marital: Optional[str] = None
-    education: Optional[str] = None
-    default: Optional[str] = None
-    housing: Optional[str] = None
-    loan: Optional[str] = None
-    contact: Optional[str] = None
-    month: Optional[str] = None
-    day_of_week: Optional[str] = None
+    job: Optional[JobType] = None
+    marital: Optional[MaritalType] = None
+    education: Optional[EducationType] = None
+    default: Optional[BinaryUnknownType] = None
+    housing: Optional[BinaryUnknownType] = None
+    loan: Optional[BinaryUnknownType] = None
+    contact: Optional[ContactType] = None
+    month: Optional[MonthType] = None
+    day_of_week: Optional[DayOfWeekType] = None
     campaign: Optional[int] = Field(default=None, ge=1)
     pdays: Optional[int] = Field(default=None, ge=0)
     previous: Optional[int] = Field(default=None, ge=0)
-    poutcome: Optional[str] = None
+    poutcome: Optional[PoutcomeType] = None
     emp_var_rate: Optional[float] = Field(default=None, alias="emp.var.rate")
     cons_price_idx: Optional[float] = Field(default=None, alias="cons.price.idx")
     cons_conf_idx: Optional[float] = Field(default=None, alias="cons.conf.idx")
@@ -121,6 +170,7 @@ class CampaignRequest(BaseModel):
     customers: list[Customer] = Field(min_length=1)
     max_calls: int = Field(gt=0)
     campaign_id: Optional[int] = None
+    log_run: bool = True
 
 
 class StrategyComparisonRequest(BaseModel):
@@ -161,9 +211,22 @@ class CampaignPlanUpdate(BaseModel):
 # 3. Shared Model Scoring Helper (Thread-safe & DRY)
 # --------------------------------
 
+def _safe_db_log(fn, *args, **kwargs) -> None:
+    """Run non-critical database audit logging without failing API responses."""
+    try:
+        fn(*args, **kwargs)
+    except Exception as exc:
+        logger.warning("Database logging skipped (%s): %s", getattr(fn, "__name__", repr(fn)), exc)
+
+
 def _score_customers(records: list[dict]) -> tuple[list[int], list[float]]:
     """Encode customer dicts and return (predictions, yes_probabilities_pct)."""
     input_df = pd.DataFrame(records)
+    if "nr_employed" in input_df.columns and "nr.employed" not in input_df.columns:
+        input_df = input_df.rename(columns={"nr_employed": "nr.employed"})
+    drop_cols = [c for c in ("id", "name", "phone", "segment", "actual_outcome") if c in input_df.columns]
+    if drop_cols:
+        input_df = input_df.drop(columns=drop_cols)
     input_encoded = pd.get_dummies(input_df)
 
     with _model_lock:
@@ -246,7 +309,8 @@ def predict_customer(customer: Customer):
     pred_label = "Yes" if preds[0] == 1 else "No"
     prob = probs[0]
 
-    database.log_prediction(
+    _safe_db_log(
+        database.log_prediction,
         age=customer.age,
         job=customer.job,
         marital=customer.marital,
@@ -254,6 +318,8 @@ def predict_customer(customer: Customer):
         prediction=pred_label,
         probability=prob,
         customer_id=customer.id,
+        model_version=artifact.get("model_name", "Tuned Random Forest"),
+        input_payload=customer_data,
     )
 
     return {
@@ -294,17 +360,10 @@ def model_info():
 @app.get("/model-metrics")
 def model_metrics():
     with _model_lock:
-        if "metrics" in artifact:
-            return artifact["metrics"]
-    return {
-        "model_name": "Random Forest",
-        "accuracy": 86.86,
-        "precision": 43.80,
-        "recall": 58.62,
-        "f1_score": 50.14,
-        "metric_unit": "percentage",
-        "note": "Test dataset performance",
-    }
+        metrics = artifact.get("metrics")
+    if not metrics:
+        raise HTTPException(status_code=503, detail="Model metrics metadata not available.")
+    return metrics
 
 
 @app.post("/campaign-simulator")
@@ -330,13 +389,15 @@ def campaign_simulator(request: CampaignRequest):
         sum(c["subscription_probability"] / 100 for c in selected_customers), 2
     )
 
-    database.log_simulation(
-        endpoint="/campaign-simulator",
-        total_customers=total_customers,
-        max_calls=request.max_calls,
-        expected_subscriptions=expected_subscriptions,
-        campaign_id=request.campaign_id,
-    )
+    if request.log_run:
+        _safe_db_log(
+            database.log_simulation,
+            endpoint="/campaign-simulator",
+            total_customers=total_customers,
+            max_calls=request.max_calls,
+            expected_subscriptions=expected_subscriptions,
+            campaign_id=request.campaign_id,
+        )
 
     return {
         "total_customers": total_customers,
@@ -370,6 +431,7 @@ def compare_strategies(request: StrategyComparisonRequest):
 
     # Log top 5 prioritized customer predictions to predictions_log with customer_id FK
     top_pred_rows = []
+    model_ver = artifact.get("model_name", "Tuned Random Forest")
     for item in ai_selected[:5]:
         idx = item["customer_number"] - 1
         cust = request.customers[idx]
@@ -383,21 +445,25 @@ def compare_strategies(request: StrategyComparisonRequest):
                 cust.contact,
                 pred_label,
                 item["subscription_probability"],
+                model_ver,
+                json.dumps(cust.model_dump(by_alias=True)),
             )
         )
-    database.log_predictions_batch(top_pred_rows)
+    _safe_db_log(database.log_predictions_batch, top_pred_rows)
 
     random_selected = (
         pd.DataFrame(results)
-        .sample(n=request.max_calls, random_state=42)
+        .sample(n=request.max_calls)
         .to_dict(orient="records")
     )
 
     ai_expected = round(sum(x["subscription_probability"] / 100 for x in ai_selected), 2)
-    random_expected = round(sum(x["subscription_probability"] / 100 for x in random_selected), 2)
+    avg_prob = sum(x["subscription_probability"] for x in results) / total_customers
+    random_expected = round((avg_prob / 100) * request.max_calls, 2)
     diff_rounded = round(ai_expected - random_expected, 2)
 
-    database.log_simulation(
+    _safe_db_log(
+        database.log_simulation,
         endpoint="/compare-strategies",
         total_customers=total_customers,
         max_calls=request.max_calls,
@@ -502,6 +568,75 @@ def delete_campaign_plan(campaign_id: int):
 @app.get("/analytics/summary")
 def analytics_summary():
     return database.get_analytics_summary()
+
+
+@app.get("/model-comparison")
+def model_comparison():
+    try:
+        db_runs = database.fetch_model_runs()
+        if db_runs:
+            return {"models": db_runs, "source": "mysql"}
+    except Exception:
+        pass
+    if MODEL_COMPARISON_PATH.exists():
+        return {"models": json.loads(MODEL_COMPARISON_PATH.read_text(encoding="utf-8")), "source": "json"}
+    return {"models": [], "source": "none"}
+
+
+@app.get("/validation/lift-curve")
+def validation_lift_curve(segment: str = "All", limit: int = 500):
+    rows: list[dict] = []
+    try:
+        rows = [
+            c for c in database.fetch_customers(segment=segment, limit=limit)
+            if c.get("actual_outcome") in (0, 1)
+        ]
+    except Exception:
+        rows = []
+
+    if not rows and database.CSV_PATH.exists():
+        delim = trainer._detect_delimiter(database.CSV_PATH)
+        df = pd.read_csv(database.CSV_PATH, sep=delim).tail(limit)
+        if "y" in df.columns:
+            for rec in df.to_dict(orient="records"):
+                y_val = 1 if str(rec.get("y", "")).strip().lower() in ("yes", "1") else 0
+                rec["actual_outcome"] = y_val
+                rows.append(rec)
+
+    if not rows:
+        return {"total_evaluated": 0, "total_positives": 0, "curve": []}
+
+    _, probs = _score_customers(rows)
+    paired = sorted(
+        zip(probs, [int(r["actual_outcome"]) for r in rows]),
+        key=lambda x: x[0],
+        reverse=True,
+    )
+    total_n = len(paired)
+    total_pos = sum(y for _, y in paired)
+
+    curve = []
+    for share in (10, 20, 30, 40, 50, 60, 70, 80, 90, 100):
+        k = max(1, round(total_n * (share / 100)))
+        top_k = paired[:k]
+        hits = sum(y for _, y in top_k)
+        curve.append(
+            {
+                "share_pct": share,
+                "customers_contacted": k,
+                "actual_subscribers": hits,
+                "response_rate_pct": round((hits / k) * 100, 2),
+                "model_capture_pct": round((hits / total_pos) * 100, 1) if total_pos > 0 else 0.0,
+                "random_capture_pct": float(share),
+            }
+        )
+
+    return {
+        "total_evaluated": total_n,
+        "total_positives": total_pos,
+        "baseline_rate_pct": round((total_pos / total_n) * 100, 2),
+        "curve": curve,
+    }
 
 
 @app.post("/dataset/reload")

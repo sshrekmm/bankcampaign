@@ -1,5 +1,6 @@
 import csv
 import hashlib
+import json
 import os
 import ssl
 from contextlib import contextmanager
@@ -114,14 +115,10 @@ def init_db() -> bool:
     with get_connection(use_db=True) as conn:
         with conn.cursor(dictionary=True) as cur:
             if _needs_schema_upgrade(cur):
-                cur.execute("SET FOREIGN_KEY_CHECKS = 0")
-                cur.execute("DROP TABLE IF EXISTS predictions_log")
-                cur.execute("DROP TABLE IF EXISTS campaign_simulations")
-                cur.execute("DROP TABLE IF EXISTS campaigns")
-                cur.execute("DROP TABLE IF EXISTS customers")
-                cur.execute("DROP TABLE IF EXISTS segments")
-                cur.execute("DROP TABLE IF EXISTS dataset_meta")
-                cur.execute("SET FOREIGN_KEY_CHECKS = 1")
+                raise RuntimeError(
+                    "Legacy MySQL schema detected without normalized segment_id foreign keys. "
+                    "Please back up your existing tables before upgrading the schema."
+                )
 
             # 1. Normalized Segments Table
             cur.execute(
@@ -174,6 +171,7 @@ def init_db() -> bool:
                     cons_conf_idx DOUBLE NOT NULL,
                     euribor3m DOUBLE NOT NULL,
                     nr_employed DOUBLE NOT NULL,
+                    actual_outcome TINYINT NULL,
                     CONSTRAINT fk_customers_segment
                         FOREIGN KEY (segment_id) REFERENCES segments(id)
                         ON UPDATE CASCADE ON DELETE RESTRICT,
@@ -186,6 +184,7 @@ def init_db() -> bool:
             for col_name, col_def in (
                 ("name", "VARCHAR(120) NOT NULL DEFAULT 'Customer' AFTER segment_id"),
                 ("phone", "VARCHAR(24) NOT NULL DEFAULT '' AFTER name"),
+                ("actual_outcome", "TINYINT NULL AFTER nr_employed"),
             ):
                 cur.execute(
                     """
@@ -255,12 +254,28 @@ def init_db() -> bool:
                     contact VARCHAR(32) NOT NULL,
                     prediction VARCHAR(16) NOT NULL,
                     subscription_probability DOUBLE NOT NULL,
+                    model_version VARCHAR(64) NOT NULL DEFAULT 'Tuned Random Forest',
+                    input_payload LONGTEXT NULL,
                     CONSTRAINT fk_predictions_customer
                         FOREIGN KEY (customer_id) REFERENCES customers(id)
                         ON UPDATE CASCADE ON DELETE SET NULL
                 ) ENGINE=InnoDB
                 """
             )
+
+            for col_name, col_def in (
+                ("model_version", "VARCHAR(64) NOT NULL DEFAULT 'Tuned Random Forest' AFTER subscription_probability"),
+                ("input_payload", "LONGTEXT NULL AFTER model_version"),
+            ):
+                cur.execute(
+                    """
+                    SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = %s AND TABLE_NAME = 'predictions_log' AND COLUMN_NAME = %s
+                    """,
+                    (MYSQL_DB, col_name),
+                )
+                if cur.fetchone()["cnt"] == 0:
+                    cur.execute(f"ALTER TABLE predictions_log ADD COLUMN {col_name} {col_def}")
 
             # 6. Dataset Metadata Table
             cur.execute(
@@ -273,6 +288,60 @@ def init_db() -> bool:
                 ) ENGINE=InnoDB
                 """
             )
+
+            # 7. Users & Roles Table (RBAC)
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS users (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    name VARCHAR(120) NOT NULL,
+                    role ENUM('analyst', 'campaign_manager', 'admin') NOT NULL,
+                    api_key VARCHAR(128) NOT NULL UNIQUE,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB
+                """
+            )
+            cur.execute("SELECT COUNT(*) AS cnt FROM users")
+            if cur.fetchone()["cnt"] == 0:
+                cur.executemany(
+                    "INSERT INTO users (name, role, api_key) VALUES (%s, %s, %s)",
+                    [
+                        ("Demo Analyst", "analyst", os.getenv("ANALYST_API_KEY", "cp-analyst-key")),
+                        ("Campaign Manager", "campaign_manager", os.getenv("MANAGER_API_KEY", "cp-manager-key")),
+                        ("Platform Admin", "admin", os.getenv("ADMIN_API_KEY", "cp-admin-key")),
+                    ],
+                )
+
+            # 8. Model Comparison Runs Table
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS model_runs (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    model_name VARCHAR(80) NOT NULL UNIQUE,
+                    accuracy DOUBLE NOT NULL,
+                    precision_score DOUBLE NOT NULL,
+                    recall_score DOUBLE NOT NULL,
+                    f1_score DOUBLE NOT NULL,
+                    notes VARCHAR(255) NOT NULL DEFAULT '',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB
+                """
+            )
+
+            # Indexes for query performance (C5)
+            for tbl, idx_name, col_name in (
+                ("customers", "idx_customers_segment_id", "segment_id"),
+                ("campaign_simulations", "idx_simulations_created_at", "created_at"),
+            ):
+                cur.execute(
+                    """
+                    SELECT COUNT(*) AS cnt FROM information_schema.STATISTICS
+                    WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s AND INDEX_NAME = %s
+                    """,
+                    (MYSQL_DB, tbl, idx_name),
+                )
+                if cur.fetchone()["cnt"] == 0:
+                    cur.execute(f"CREATE INDEX {idx_name} ON {tbl} ({col_name})")
         conn.commit()
 
     _, did_reload = sync_customers_from_csv()
@@ -348,6 +417,8 @@ def sync_customers_from_csv(force_reload: bool = False, max_per_segment: int = 5
 
                         segment_counts[seg_name] += 1
                         lead_idx = sum(segment_counts.values())
+                        y_raw = str(row.get("y", "")).strip().lower()
+                        actual_outcome = 1 if y_raw == "yes" else (0 if y_raw == "no" else None)
                         rows_to_insert.append(
                             (
                                 seg_map[seg_name],
@@ -372,6 +443,7 @@ def sync_customers_from_csv(force_reload: bool = False, max_per_segment: int = 5
                                 float(row["cons.conf.idx"]),
                                 float(row["euribor3m"]),
                                 float(row["nr.employed"]),
+                                actual_outcome,
                             )
                         )
 
@@ -382,8 +454,8 @@ def sync_customers_from_csv(force_reload: bool = False, max_per_segment: int = 5
                             segment_id, name, phone, age, job, marital, education, default_credit,
                             housing, loan, contact, month, day_of_week, campaign,
                             pdays, previous, poutcome, emp_var_rate, cons_price_idx,
-                            cons_conf_idx, euribor3m, nr_employed
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            cons_conf_idx, euribor3m, nr_employed, actual_outcome
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         """,
                         rows_to_insert,
                     )
@@ -430,6 +502,7 @@ def _format_customer_row(r: dict[str, Any]) -> dict[str, Any]:
         "cons.conf.idx": r["cons_conf_idx"],
         "euribor3m": r["euribor3m"],
         "nr_employed": r["nr_employed"],
+        "actual_outcome": r.get("actual_outcome"),
     }
 
 
@@ -549,8 +622,9 @@ def update_customer(customer_id: int, updates: dict[str, Any]) -> dict[str, Any]
 
     with get_connection() as conn:
         with conn.cursor(dictionary=True) as cur:
-            cur.execute("SELECT id FROM customers WHERE id = %s", (customer_id,))
-            if not cur.fetchone():
+            cur.execute("SELECT * FROM customers WHERE id = %s", (customer_id,))
+            existing = cur.fetchone()
+            if not existing:
                 return None
 
             set_clauses: list[str] = []
@@ -558,6 +632,16 @@ def update_customer(customer_id: int, updates: dict[str, Any]) -> dict[str, Any]
 
             if "segment" in updates and updates["segment"] is not None:
                 seg_id = _resolve_segment_id(cur, updates["segment"])
+                set_clauses.append("segment_id = %s")
+                params.append(seg_id)
+            elif any(k in updates and updates[k] is not None for k in ("age", "job", "education", "poutcome")):
+                merged = {
+                    "age": updates.get("age") if updates.get("age") is not None else existing["age"],
+                    "job": updates.get("job") if updates.get("job") is not None else existing["job"],
+                    "education": updates.get("education") if updates.get("education") is not None else existing["education"],
+                    "poutcome": updates.get("poutcome") if updates.get("poutcome") is not None else existing["poutcome"],
+                }
+                seg_id = _resolve_segment_id(cur, None, fallback_row=merged)
                 set_clauses.append("segment_id = %s")
                 params.append(seg_id)
 
@@ -746,34 +830,101 @@ def log_prediction(
     prediction: str,
     probability: float,
     customer_id: int | None = None,
+    model_version: str = "Tuned Random Forest",
+    input_payload: dict[str, Any] | None = None,
 ) -> None:
     """Persist a single prediction to MySQL."""
+    payload_json = json.dumps(input_payload) if input_payload is not None else None
     with get_connection() as conn:
         with conn.cursor(dictionary=True) as cur:
             cur.execute(
                 """
                 INSERT INTO predictions_log (
-                    customer_id, age, job, marital, contact, prediction, subscription_probability
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    customer_id, age, job, marital, contact, prediction,
+                    subscription_probability, model_version, input_payload
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
-                (customer_id, age, job, marital, contact, prediction, probability),
+                (customer_id, age, job, marital, contact, prediction, probability, model_version, payload_json),
             )
         conn.commit()
 
 
-def log_predictions_batch(rows: list[tuple[int | None, int, str, str, str, str, float]]) -> None:
+def log_predictions_batch(rows: list[tuple[Any, ...]]) -> None:
     """Persist a batch of scored customer predictions to MySQL."""
     if not rows:
         return
+    normalized_rows = [
+        r if len(r) == 9 else (*r, "Tuned Random Forest", None)
+        for r in rows
+    ]
     with get_connection() as conn:
         with conn.cursor(dictionary=True) as cur:
             cur.executemany(
                 """
                 INSERT INTO predictions_log (
-                    customer_id, age, job, marital, contact, prediction, subscription_probability
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    customer_id, age, job, marital, contact, prediction,
+                    subscription_probability, model_version, input_payload
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
-                rows,
+                normalized_rows,
+            )
+        conn.commit()
+
+
+def get_user_by_api_key(api_key: str) -> dict[str, Any] | None:
+    """Look up a user and their RBAC role by API key."""
+    with get_connection() as conn:
+        with conn.cursor(dictionary=True) as cur:
+            cur.execute(
+                "SELECT id, name, role FROM users WHERE api_key = %s",
+                (api_key,),
+            )
+            return cur.fetchone()
+
+
+def fetch_model_runs() -> list[dict[str, Any]]:
+    """Fetch stored model comparison runs from MySQL."""
+    with get_connection() as conn:
+        with conn.cursor(dictionary=True) as cur:
+            cur.execute(
+                """
+                SELECT model_name, accuracy, precision_score AS `precision`,
+                       recall_score AS recall, f1_score, notes
+                FROM model_runs
+                ORDER BY f1_score DESC
+                """
+            )
+            return cur.fetchall()
+
+
+def upsert_model_runs(runs: list[dict[str, Any]]) -> None:
+    """Insert or update model comparison runs in MySQL."""
+    if not runs:
+        return
+    with get_connection() as conn:
+        with conn.cursor(dictionary=True) as cur:
+            cur.executemany(
+                """
+                INSERT INTO model_runs (model_name, accuracy, precision_score, recall_score, f1_score, notes)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                ON DUPLICATE KEY UPDATE
+                    accuracy = VALUES(accuracy),
+                    precision_score = VALUES(precision_score),
+                    recall_score = VALUES(recall_score),
+                    f1_score = VALUES(f1_score),
+                    notes = VALUES(notes)
+                """,
+                [
+                    (
+                        r["model_name"],
+                        r["accuracy"],
+                        r["precision"],
+                        r["recall"],
+                        r["f1_score"],
+                        r.get("notes", ""),
+                    )
+                    for r in runs
+                ],
             )
         conn.commit()
 

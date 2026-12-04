@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CampaignPilot - CMO Marketing Performance</title>
-    <link rel="stylesheet" href="style.css?v=12">
+    <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
     <div class="app-shell">
@@ -33,20 +33,20 @@
 
                 <div class="select-chip">
                     <label for="apiUrlSelect">API</label>
-                    <select id="apiUrlSelect">
+                    <select id="apiUrlSelect" aria-label="API Endpoint">
                         <option value="https://bankcampaign.onrender.com" selected>Cloud</option>
                         <option value="http://127.0.0.1:8000">Local (:8000)</option>
                         <option value="custom">Custom...</option>
                     </select>
-                    <input type="text" id="customApiInput" class="hidden" placeholder="http://localhost:8000">
+                    <input type="text" id="customApiInput" class="hidden" placeholder="http://localhost:8000" aria-label="Custom API URL">
                 </div>
 
-                <input type="file" id="csvFileInput" accept=".csv" class="hidden">
+                <input type="file" id="csvFileInput" accept=".csv" class="hidden" aria-label="Upload CSV dataset">
                 <button id="uploadCsvBtn" type="button" class="btn btn-dark-sm">Upload CSV</button>
 
                 <div class="status-pill-group">
                     <span id="clockP" class="clock-chip">Data as of --</span>
-                    <span id="networkStatus" class="net-chip online">Fresh</span>
+                    <span id="networkStatus" class="net-dot online" role="status" aria-live="polite" aria-label="Live" title="Live"></span>
                 </div>
             </div>
         </header>
@@ -56,7 +56,8 @@
             <div class="page-head">
                 <div>
                     <h1 class="page-heading">Marketing Performance</h1>
-                    <p id="statusP" class="status-inline">Loading MySQL customer cohort...</p>
+                    <p id="statusP" class="status-inline" role="status" aria-live="polite">Loading MySQL customer cohort...</p>
+                    <p class="howto-inline">How to use: 1) Select cohort &amp; ad/unit economics &rarr; 2) Adjust calling capacity &amp; review the ranked call list &rarr; 3) Score individual leads or audit MySQL logs below.</p>
                 </div>
 
                 <div class="macro-head-pills">
@@ -161,6 +162,10 @@
                     <div id="curveChartWrapper" class="chart-wrapper">
                         <!-- Inline SVG Area Chart rendered by script.js -->
                     </div>
+                    <div id="validationCurveBox" class="validation-curve-box">
+                        <span class="mini-section-lbl" style="margin-top: 10px;">Real-Outcome Capture vs Random (Test Cohort)</span>
+                        <div id="validationCurveBars" class="validation-bars-wrap"></div>
+                    </div>
                 </div>
 
                 <!-- Right Card: Spend by Channel (3 Ad Categories + Call Ops Horizontal Bars) -->
@@ -249,6 +254,7 @@
                                     <input type="number" id="macroPriceIdx" value="93.994" step="0.1">
                                 </label>
                             </div>
+                            <p class="empty-note" style="margin-top: 6px;">Illustrative sensitivity assumption: maps RBI Repo Rate &amp; CPI deltas to deposit propensity.</p>
                         </div>
                     </div>
                 </div>
@@ -280,12 +286,115 @@
                 </div>
             </section>
 
+            <!-- Row 3.5: Ranked Call List & Single Customer Predictor -->
+            <section id="sec-operations" class="bento-2-grid">
+                <div class="bento-card">
+                    <div class="card-top">
+                        <div>
+                            <h3 class="card-title">Ranked Call List</h3>
+                            <p id="callListNote" class="card-sub">Top prioritized leads by subscription probability &amp; expected profit</p>
+                        </div>
+                        <button id="exportCallListBtn" type="button" class="btn btn-xs btn-ghost">Export Call List (CSV)</button>
+                    </div>
+                    <div class="table-scroll">
+                        <table class="data-table" aria-label="Ranked Call List">
+                            <thead>
+                                <tr>
+                                    <th>Rank</th>
+                                    <th>ID</th>
+                                    <th>Customer</th>
+                                    <th>Segment</th>
+                                    <th>Prob</th>
+                                    <th>Exp. Profit</th>
+                                </tr>
+                            </thead>
+                            <tbody id="rankedCallListBody">
+                                <tr><td colspan="6" class="empty-note">Run simulation to generate ranked call list.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="bento-card">
+                    <div class="card-top">
+                        <div>
+                            <h3 class="card-title">Score One Customer (<code>/predict</code>)</h3>
+                            <p class="card-sub">Instant individual propensity check using the saved Random Forest</p>
+                        </div>
+                        <button id="predictOneBtn" type="button" class="btn btn-xs btn-coral-sm">Score Customer</button>
+                    </div>
+                    <div class="form-3-grid">
+                        <label>
+                            Age
+                            <input type="number" id="predictAgeInput" value="35" min="17" max="120">
+                        </label>
+                        <label>
+                            Job
+                            <select id="predictJobSelect">
+                                <option value="technician">technician</option>
+                                <option value="admin.">admin.</option>
+                                <option value="blue-collar">blue-collar</option>
+                                <option value="entrepreneur">entrepreneur</option>
+                                <option value="housemaid">housemaid</option>
+                                <option value="management">management</option>
+                                <option value="retired">retired</option>
+                                <option value="self-employed">self-employed</option>
+                                <option value="services">services</option>
+                                <option value="student">student</option>
+                                <option value="unemployed">unemployed</option>
+                                <option value="unknown">unknown</option>
+                            </select>
+                        </label>
+                        <label>
+                            Marital
+                            <select id="predictMaritalSelect">
+                                <option value="married">married</option>
+                                <option value="single">single</option>
+                                <option value="divorced">divorced</option>
+                                <option value="unknown">unknown</option>
+                            </select>
+                        </label>
+                        <label>
+                            Education
+                            <select id="predictEducationSelect">
+                                <option value="university.degree">university.degree</option>
+                                <option value="high.school">high.school</option>
+                                <option value="professional.course">professional.course</option>
+                                <option value="basic.9y">basic.9y</option>
+                                <option value="basic.6y">basic.6y</option>
+                                <option value="basic.4y">basic.4y</option>
+                                <option value="illiterate">illiterate</option>
+                                <option value="unknown">unknown</option>
+                            </select>
+                        </label>
+                        <label>
+                            Contact
+                            <select id="predictContactSelect">
+                                <option value="cellular">cellular</option>
+                                <option value="telephone">telephone</option>
+                            </select>
+                        </label>
+                        <label>
+                            Prior Outcome
+                            <select id="predictPoutcomeSelect">
+                                <option value="nonexistent">nonexistent</option>
+                                <option value="failure">failure</option>
+                                <option value="success">success</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div id="predictOneResult" class="predict-result-box" role="status" aria-live="polite">
+                        Click "Score Customer" to evaluate this profile.
+                    </div>
+                </div>
+            </section>
+
             <!-- Row 4: Drill-Downs (MySQL CRUD & Simulation Audit Log | Model Governance) -->
             <section class="bento-2-grid">
                 <details id="sec-audit" class="bento-card drilldown-card">
                     <summary class="drilldown-summary">
                         <span class="card-title">Drill-Down: MySQL CRUD &amp; Simulation Audit</span>
-                        <span class="drilldown-hint">Click to expand</span>
+                        <span class="drilldown-hint" aria-hidden="true"></span>
                     </summary>
                     <div class="drilldown-body">
                         <!-- Campaign Plans CRUD -->
@@ -304,7 +413,20 @@
                             <input type="text" id="crudNameInput" placeholder="Full Name *" required style="min-width:120px;">
                             <input type="tel" id="crudPhoneInput" placeholder="Phone number" style="max-width:125px;">
                             <input type="number" id="crudAgeInput" min="17" max="120" placeholder="Age" style="max-width:74px;">
-                            <input type="text" id="crudJobInput" placeholder="Job">
+                            <select id="crudJobInput" aria-label="Customer Job">
+                                <option value="technician">technician</option>
+                                <option value="admin.">admin.</option>
+                                <option value="blue-collar">blue-collar</option>
+                                <option value="entrepreneur">entrepreneur</option>
+                                <option value="housemaid">housemaid</option>
+                                <option value="management">management</option>
+                                <option value="retired">retired</option>
+                                <option value="self-employed">self-employed</option>
+                                <option value="services">services</option>
+                                <option value="student">student</option>
+                                <option value="unemployed">unemployed</option>
+                                <option value="unknown">unknown</option>
+                            </select>
                             <select id="crudContactSelect" style="max-width:110px;">
                                 <option value="cellular">cellular</option>
                                 <option value="telephone">telephone</option>
@@ -327,7 +449,7 @@
                 <details id="sec-governance" class="bento-card drilldown-card">
                     <summary class="drilldown-summary">
                         <span class="card-title">Drill-Down: Model Governance &amp; Audit</span>
-                        <span class="drilldown-hint">Click to expand</span>
+                        <span class="drilldown-hint" aria-hidden="true"></span>
                     </summary>
                     <div class="drilldown-body">
                         <div class="card-btn-row" style="margin-bottom: 12px;">
@@ -336,12 +458,29 @@
                         <div id="metricsPanel" class="metrics-grid">
                             <p class="empty-note">Click "Run Audit (M)" to load freshly trained model metrics &amp; leakage checks.</p>
                         </div>
+                        <span class="mini-section-lbl" style="margin-top: 14px;">Model Comparison (Stratified 80/20 Test Split)</span>
+                        <div class="table-scroll">
+                            <table class="data-table" aria-label="Model Comparison Table">
+                                <thead>
+                                    <tr>
+                                        <th>Model</th>
+                                        <th>Accuracy</th>
+                                        <th>Precision</th>
+                                        <th>Recall</th>
+                                        <th>F1</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="modelComparisonBody">
+                                    <tr><td colspan="5" class="empty-note">Loading model comparison...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 </details>
             </section>
         </main>
     </div>
 
-    <script src="script.js?v=14"></script>
+    <script src="script.js?v=19"></script>
 </body>
 </html>

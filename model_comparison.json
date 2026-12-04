@@ -1,0 +1,26 @@
+[
+  {
+    "model_name": "Logistic Regression",
+    "accuracy": 82.87,
+    "precision": 35.35,
+    "recall": 63.88,
+    "f1_score": 45.52,
+    "notes": "Linear baseline (balanced, StandardScaler)"
+  },
+  {
+    "model_name": "Decision Tree",
+    "accuracy": 85.88,
+    "precision": 41.2,
+    "recall": 60.95,
+    "f1_score": 49.17,
+    "notes": "Single tree baseline (max_depth=8, balanced)"
+  },
+  {
+    "model_name": "Tuned Random Forest",
+    "accuracy": 92.99,
+    "precision": 68.77,
+    "recall": 68.55,
+    "f1_score": 68.66,
+    "notes": "Freshly trained on 41149 rows (8230 test samples)"
+  }
+]
