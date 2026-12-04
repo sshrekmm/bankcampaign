@@ -1790,8 +1790,9 @@ async function fetchLiveRbiRate() {
             LIVE_RBI_REPO_RATE = data.repo_rate;
             MACRO_PRESETS.baseline.repo = data.repo_rate;
             simRepoRate.value = data.repo_rate.toFixed(2);
-            if (rbiRepoRateSpan) {
-                rbiRepoRateSpan.textContent = `${data.repo_rate.toFixed(2)}%`;
+            const baselineBtn = document.querySelector('#macroPresetsContainer [data-macro="baseline"]');
+            if (baselineBtn) {
+                baselineBtn.textContent = `Baseline (${data.repo_rate.toFixed(2)}%)`;
             }
             updateSentimentIndicator();
         }

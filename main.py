@@ -705,7 +705,7 @@ def get_live_rbi_rate():
     import urllib.request
 
     now = time.time()
-    if now - _rbi_cache["fetched_at"] < 3600 and _rbi_cache["fetched_at"] > 0:
+    if _rbi_cache["source"] == "live-rbi" and (now - _rbi_cache["fetched_at"] < 3600):
         return {
             "repo_rate": _rbi_cache["rate"],
             "source": _rbi_cache["source"],
@@ -716,7 +716,7 @@ def get_live_rbi_rate():
             "https://www.rbi.org.in/",
             headers={"User-Agent": "Mozilla/5.0"},
         )
-        with urllib.request.urlopen(req, timeout=3) as resp:
+        with urllib.request.urlopen(req, timeout=8) as resp:
             html = resp.read().decode("utf-8", errors="ignore")
         match = re.search(r"Policy\s+Repo\s+Rate[^0-9]*([0-9]+\.[0-9]+)\s*%", html, re.IGNORECASE)
         if match:
@@ -726,8 +726,7 @@ def get_live_rbi_rate():
     except Exception:
         pass
 
-    _rbi_cache.update({"rate": 5.50, "source": "fallback", "fetched_at": now})
-    return {"repo_rate": 5.50, "source": "fallback"}
+    return {"repo_rate": _rbi_cache["rate"], "source": _rbi_cache["source"]}
 
 
 if __name__ == "__main__":
