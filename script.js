@@ -112,7 +112,7 @@ const leadsCrudList = document.querySelector("#leadsCrudList");
 // ----------------------------------------------------------------------------
 const LIVE_RBI_REPO_RATE = 5.50;
 const BANK_NIM_RATE = 0.022; // 2.2% annual Net Interest Margin on term deposits
-const STORAGE_KEY = "campaignpilot_cmo_prefs";
+const STORAGE_KEY = "campaignpilot_cmo_prefs_v2";
 
 const MACRO_PRESETS = {
     baseline: { repo: 5.50, priceIdx: 93.994 },
@@ -194,6 +194,21 @@ function getMacroElasticityMultiplier() {
 
     const factor = 1.0 + (rateDelta * 0.20) - (cpiDelta * 0.015);
     return Math.max(0.40, Math.min(1.75, factor));
+}
+
+function getMediaSpendMultiplier() {
+    const tvRadio = Math.max(0, Number(spendTvRadioInput.value) || 0);
+    const meta = Math.max(0, Number(spendMetaInput.value) || 0);
+    const google = Math.max(0, Number(spendGoogleInput.value) || 0);
+    const totalMedia = tvRadio + meta + google;
+    if (totalMedia <= 0) return 1.0;
+    // Diminishing-returns brand awareness & retargeting lift (up to +25%)
+    const lift = 0.25 * (1 - Math.exp(-totalMedia / 250000));
+    return 1.0 + lift;
+}
+
+function getTotalConversionMultiplier() {
+    return getMacroElasticityMultiplier() * getMediaSpendMultiplier();
 }
 
 function updateSentimentIndicator() {
@@ -974,7 +989,7 @@ async function runRoiSimulation() {
         if (data.error) throw new Error(data.error);
 
         lastSimData = data;
-        const macroFactor = getMacroElasticityMultiplier();
+        const macroFactor = getTotalConversionMultiplier();
         const adjustedLift = Number((data.estimated_difference * macroFactor).toFixed(2));
         updateKpiAndGauges(data, macroFactor);
 
@@ -993,9 +1008,9 @@ async function runRoiSimulation() {
 }
 
 function updateKpiAndGauges(data, macroFactor = 1.0) {
-    const avgDeposit = Number(avgDepositInput.value) || 250000;
-    const costPerCall = Number(costPerCallInput.value) || 350;
-    const fixedOps = Number(fixedOpsInput.value) || 0;
+    const avgDeposit = Math.max(0, Number(avgDepositInput.value) || 0);
+    const costPerCall = Math.max(0, Number(costPerCallInput.value) || 0);
+    const fixedOps = Math.max(0, Number(fixedOpsInput.value) || 0);
 
     const calls = data.calling_capacity;
     const totalCohort = data.total_customers;
@@ -1101,7 +1116,7 @@ async function analyzeDiminishingReturns() {
             )
         );
 
-        const macroFactor = getMacroElasticityMultiplier();
+        const macroFactor = getTotalConversionMultiplier();
         const points = results.map((res, idx) => {
             const tier = tiers[idx];
             const adjSubs = Number(Math.min(tier.calls, res.expected_subscriptions * macroFactor).toFixed(2));
@@ -1220,8 +1235,11 @@ capacitySlider.addEventListener("input", updateSliderLabels);
     input.addEventListener("input", () => {
         savePrefs();
         if (lastSimData) {
-            updateKpiAndGauges(lastSimData, getMacroElasticityMultiplier());
+            updateKpiAndGauges(lastSimData, getTotalConversionMultiplier());
         }
+    });
+    input.addEventListener("change", () => {
+        analyzeDiminishingReturns();
     });
 });
 
