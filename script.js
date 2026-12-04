@@ -1347,20 +1347,30 @@ async function fetchValidationLiftCurve() {
         if (!res.ok) return;
         const data = await res.json();
         const curve = data.curve || [];
+        const summaryNote = document.querySelector("#validationSummaryNote");
+        const top10 = curve.find((pt) => pt.share_pct === 10);
+        if (summaryNote && top10) {
+            summaryNote.textContent = `Calling only the Top 10% catches ${top10.model_capture_pct}% of all subscribers (vs 10% random).`;
+        }
         validationCurveBars.replaceChildren();
-        curve.filter((pt) => pt.share_pct <= 50 || pt.share_pct === 100).forEach((pt) => {
+        curve.filter((pt) => [10, 20, 30, 50, 100].includes(pt.share_pct)).forEach((pt) => {
             const row = document.createElement("div");
             row.className = "val-bar-row";
             const lbl = document.createElement("span");
+            lbl.className = "val-bar-lbl";
             lbl.textContent = `Top ${pt.share_pct}%`;
             const track = document.createElement("div");
             track.className = "val-bar-track";
+            const randomFill = document.createElement("div");
+            randomFill.className = "val-bar-random";
+            randomFill.style.width = `${Math.min(100, pt.random_capture_pct)}%`;
             const fill = document.createElement("div");
             fill.className = "val-bar-fill";
             fill.style.width = `${Math.min(100, pt.model_capture_pct)}%`;
-            track.append(fill);
+            track.append(fill, randomFill);
             const stat = document.createElement("span");
-            stat.textContent = `${pt.model_capture_pct}% (${pt.response_rate_pct}% CR)`;
+            stat.className = "val-bar-stat";
+            stat.textContent = `${pt.model_capture_pct}% caught · ${pt.response_rate_pct}% hit`;
             row.append(lbl, track, stat);
             validationCurveBars.append(row);
         });

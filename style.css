@@ -1084,14 +1084,27 @@ input[type="range"] {
 
 .val-bar-row {
     display: grid;
-    grid-template-columns: 44px 1fr 110px;
+    grid-template-columns: 62px 1fr 142px;
     align-items: center;
     gap: 8px;
     font-size: 0.72rem;
 }
 
+.val-bar-lbl {
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+}
+
+.val-bar-stat {
+    text-align: right;
+    color: var(--text-secondary);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
 .val-bar-track {
-    height: 8px;
+    height: 10px;
     border-radius: 999px;
     background: #eef2ff;
     overflow: hidden;
@@ -1102,6 +1115,16 @@ input[type="range"] {
     height: 100%;
     background: #6366f1;
     border-radius: 999px;
+}
+
+.val-bar-random {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    border-right: 2px solid #111827;
+    opacity: 0.45;
+    pointer-events: none;
 }
 
 /* Responsive */
