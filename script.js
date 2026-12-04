@@ -101,6 +101,8 @@ const updateCampaignBtn = document.querySelector("#updateCampaignBtn");
 const emptyCampaignsMsg = document.querySelector("#emptyCampaignsMsg");
 const campaignsList = document.querySelector("#campaignsList");
 
+const crudNameInput = document.querySelector("#crudNameInput");
+const crudPhoneInput = document.querySelector("#crudPhoneInput");
 const crudAgeInput = document.querySelector("#crudAgeInput");
 const crudJobInput = document.querySelector("#crudJobInput");
 const crudContactSelect = document.querySelector("#crudContactSelect");
@@ -110,7 +112,7 @@ const leadsCrudList = document.querySelector("#leadsCrudList");
 // ----------------------------------------------------------------------------
 // 2. Constants & Macro Scenarios
 // ----------------------------------------------------------------------------
-const LIVE_RBI_REPO_RATE = 5.50;
+let LIVE_RBI_REPO_RATE = 5.50;
 const BANK_NIM_RATE = 0.022; // 2.2% annual Net Interest Margin on term deposits
 const STORAGE_KEY = "campaignpilot_cmo_prefs_v2";
 
@@ -123,6 +125,8 @@ const MACRO_PRESETS = {
 let activeCohort = [];
 let lastSimData = null;
 let selectedCampaignId = null;
+const deletingLeadIds = new Set();
+const deletingCampaignIds = new Set();
 
 // ----------------------------------------------------------------------------
 // 3. Utility Helpers & localStorage
@@ -791,9 +795,21 @@ async function updateSelectedCampaignPlan() {
 }
 
 async function deleteCampaignPlan(id) {
+    if (deletingCampaignIds.has(id)) return;
+    deletingCampaignIds.add(id);
     const apiUrl = getActiveApiUrl();
     try {
         const res = await fetch(`${apiUrl}/campaigns/${id}`, { method: "DELETE" });
+        if (res.status === 404) {
+            if (selectedCampaignId === id) {
+                selectedCampaignId = null;
+                updateCampaignBtn.classList.add("hidden");
+            }
+            statusP.className = "status-inline ready";
+            statusP.textContent = `Campaign #${id} was already removed; refreshed list.`;
+            await Promise.all([fetchCampaigns(), fetchSqlAnalytics()]);
+            return;
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         if (selectedCampaignId === id) {
             selectedCampaignId = null;
@@ -805,6 +821,8 @@ async function deleteCampaignPlan(id) {
     } catch (err) {
         statusP.className = "status-inline error";
         statusP.textContent = `Delete failed: ${err.message}`;
+    } finally {
+        deletingCampaignIds.delete(id);
     }
 }
 
@@ -819,11 +837,13 @@ function renderLeadsCrudList() {
         const left = document.createElement("div");
         const title = document.createElement("div");
         title.className = "history-item-title";
-        title.textContent = `#${c.id} ${c.job} (${c.age}y) [${c.segment}]`;
+        const displayName = c.name ? `${c.name} ` : "";
+        title.textContent = `#${c.id} ${displayName}(${c.job}, ${c.age}y) [${c.segment}]`;
 
         const sub = document.createElement("div");
         sub.className = "history-item-sub";
-        sub.textContent = `Channel: ${c.contact} | Poutcome: ${c.poutcome}`;
+        const phonePart = c.phone ? `Phone: ${c.phone} | ` : "";
+        sub.textContent = `${phonePart}Channel: ${c.contact} | Poutcome: ${c.poutcome}`;
         left.append(title, sub);
 
         const actions = document.createElement("div");
@@ -847,12 +867,22 @@ function renderLeadsCrudList() {
 
 async function addNewLead() {
     const apiUrl = getActiveApiUrl();
+    const name = crudNameInput.value.trim();
+    if (!name) {
+        statusP.className = "status-inline error";
+        statusP.textContent = "Customer Full Name is required.";
+        crudNameInput.focus();
+        return;
+    }
+    const phone = crudPhoneInput.value.trim();
     const age = parseInt(crudAgeInput.value, 10) || 35;
     const job = crudJobInput.value.trim() || "technician";
     const contact = crudContactSelect.value;
     const template = activeCohort[0] || {};
 
     const payload = {
+        name,
+        phone,
         segment: segmentSelect.value !== "All" ? segmentSelect.value : null,
         age: Math.max(17, Math.min(120, age)),
         job,
@@ -883,8 +913,12 @@ async function addNewLead() {
             body: JSON.stringify(payload)
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        crudNameInput.value = "";
+        crudPhoneInput.value = "";
+        crudAgeInput.value = "";
+        crudJobInput.value = "";
         statusP.className = "status-inline ready";
-        statusP.textContent = `Added new customer lead (${job}, ${age}y) to MySQL.`;
+        statusP.textContent = `Added customer "${name}" (${job}, ${age}y) to MySQL.`;
         await loadSqlCohort();
     } catch (err) {
         statusP.className = "status-inline error";
@@ -914,9 +948,17 @@ async function toggleLeadChannel(id, currentContact) {
 }
 
 async function deleteLeadRecord(id) {
+    if (deletingLeadIds.has(id)) return;
+    deletingLeadIds.add(id);
     const apiUrl = getActiveApiUrl();
     try {
         const res = await fetch(`${apiUrl}/customers/${id}`, { method: "DELETE" });
+        if (res.status === 404) {
+            statusP.className = "status-inline ready";
+            statusP.textContent = `Lead #${id} was already removed; refreshed list.`;
+            await loadSqlCohort();
+            return;
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         statusP.className = "status-inline ready";
         statusP.textContent = `Deleted lead #${id} from MySQL.`;
@@ -924,6 +966,8 @@ async function deleteLeadRecord(id) {
     } catch (err) {
         statusP.className = "status-inline error";
         statusP.textContent = `Delete lead failed: ${err.message}`;
+    } finally {
+        deletingLeadIds.delete(id);
     }
 }
 
@@ -1225,6 +1269,12 @@ sidebarNav.addEventListener("click", (event) => {
 capacitySlider.addEventListener("input", updateSliderLabels);
 
 [avgDepositInput, costPerCallInput, fixedOpsInput].forEach((input) => {
+    input.addEventListener("input", () => {
+        savePrefs();
+        if (lastSimData) {
+            updateKpiAndGauges(lastSimData, getTotalConversionMultiplier());
+        }
+    });
     input.addEventListener("change", () => {
         savePrefs();
         runRoiSimulation();
@@ -1345,9 +1395,13 @@ macroPresetsContainer.addEventListener("click", (event) => {
     analyzeDiminishingReturns();
 });
 
-simRepoRate.addEventListener("input", updateSentimentIndicator);
-macroPriceIdx.addEventListener("input", updateSentimentIndicator);
 [simRepoRate, macroPriceIdx].forEach((input) => {
+    input.addEventListener("input", () => {
+        updateSentimentIndicator();
+        if (lastSimData) {
+            updateKpiAndGauges(lastSimData, getTotalConversionMultiplier());
+        }
+    });
     input.addEventListener("change", () => {
         runRoiSimulation();
         analyzeDiminishingReturns();
@@ -1432,6 +1486,28 @@ setInterval(checkFreshness, 30000);
 window.addEventListener("online", () => markDataFresh());
 window.addEventListener("offline", () => markDataStale("Offline"));
 
+async function fetchLiveRbiRate() {
+    const apiUrl = getActiveApiUrl();
+    try {
+        const res = await fetch(`${apiUrl}/macro/rbi-rate`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (typeof data.repo_rate === "number" && Number.isFinite(data.repo_rate)) {
+            LIVE_RBI_REPO_RATE = data.repo_rate;
+            MACRO_PRESETS.baseline.repo = data.repo_rate;
+            simRepoRate.value = data.repo_rate.toFixed(2);
+            if (rbiRepoRateSpan) {
+                rbiRepoRateSpan.textContent = `${data.repo_rate.toFixed(2)}%`;
+            }
+            updateSentimentIndicator();
+        }
+    } catch {
+        // Keep fallback 5.50% if offline
+    }
+}
+
 loadPrefs();
 updateSentimentIndicator();
-loadSqlCohort();
+fetchLiveRbiRate().finally(() => {
+    loadSqlCohort();
+});

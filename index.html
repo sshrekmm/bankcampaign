@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CampaignPilot - CMO Marketing Performance</title>
-    <link rel="stylesheet" href="style.css?v=9">
+    <link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
     <div class="app-shell">
@@ -246,7 +246,7 @@
                                 </label>
                                 <label>
                                     CPI Index
-                                    <input type="number" id="macroPriceIdx" step="0.1" value="93.994">
+                                    <input type="number" id="macroPriceIdx" value="93.994" step="0.1">
                                 </label>
                             </div>
                         </div>
@@ -301,8 +301,10 @@
                         <!-- Quick Customer Lead CRUD -->
                         <span class="mini-section-lbl">Customer Leads Manager (MySQL CRUD)</span>
                         <div class="crud-row">
-                            <input type="number" id="crudAgeInput" min="17" max="120" value="42" placeholder="Age" style="max-width:74px;">
-                            <input type="text" id="crudJobInput" value="technician" placeholder="Job">
+                            <input type="text" id="crudNameInput" placeholder="Full Name *" required style="min-width:120px;">
+                            <input type="tel" id="crudPhoneInput" placeholder="Phone number" style="max-width:125px;">
+                            <input type="number" id="crudAgeInput" min="17" max="120" placeholder="Age" style="max-width:74px;">
+                            <input type="text" id="crudJobInput" placeholder="Job">
                             <select id="crudContactSelect" style="max-width:110px;">
                                 <option value="cellular">cellular</option>
                                 <option value="telephone">telephone</option>
@@ -340,6 +342,6 @@
         </main>
     </div>
 
-    <script src="script.js?v=11"></script>
+    <script src="script.js?v=13"></script>
 </body>
 </html>

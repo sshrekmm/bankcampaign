@@ -153,6 +153,8 @@ def init_db() -> bool:
                 CREATE TABLE IF NOT EXISTS customers (
                     id INT AUTO_INCREMENT PRIMARY KEY,
                     segment_id INT NOT NULL,
+                    name VARCHAR(120) NOT NULL DEFAULT 'Customer',
+                    phone VARCHAR(24) NOT NULL DEFAULT '',
                     age INT NOT NULL,
                     job VARCHAR(64) NOT NULL,
                     marital VARCHAR(32) NOT NULL,
@@ -180,6 +182,20 @@ def init_db() -> bool:
                 ) ENGINE=InnoDB
                 """
             )
+
+            for col_name, col_def in (
+                ("name", "VARCHAR(120) NOT NULL DEFAULT 'Customer' AFTER segment_id"),
+                ("phone", "VARCHAR(24) NOT NULL DEFAULT '' AFTER name"),
+            ):
+                cur.execute(
+                    """
+                    SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = %s AND TABLE_NAME = 'customers' AND COLUMN_NAME = %s
+                    """,
+                    (MYSQL_DB, col_name),
+                )
+                if cur.fetchone()["cnt"] == 0:
+                    cur.execute(f"ALTER TABLE customers ADD COLUMN {col_name} {col_def}")
 
             # 3. Saved CMO Campaigns & Spend Analytics Table (FK -> segments.id)
             cur.execute(
@@ -331,9 +347,12 @@ def sync_customers_from_csv(force_reload: bool = False, max_per_segment: int = 5
                             continue
 
                         segment_counts[seg_name] += 1
+                        lead_idx = sum(segment_counts.values())
                         rows_to_insert.append(
                             (
                                 seg_map[seg_name],
+                                row.get("name") or f"Lead #{lead_idx}",
+                                row.get("phone") or "",
                                 int(row["age"]),
                                 row["job"],
                                 row["marital"],
@@ -360,11 +379,11 @@ def sync_customers_from_csv(force_reload: bool = False, max_per_segment: int = 5
                     cur.executemany(
                         """
                         INSERT INTO customers (
-                            segment_id, age, job, marital, education, default_credit,
+                            segment_id, name, phone, age, job, marital, education, default_credit,
                             housing, loan, contact, month, day_of_week, campaign,
                             pdays, previous, poutcome, emp_var_rate, cons_price_idx,
                             cons_conf_idx, euribor3m, nr_employed
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         """,
                         rows_to_insert,
                     )
@@ -390,6 +409,8 @@ def _format_customer_row(r: dict[str, Any]) -> dict[str, Any]:
         "id": r["id"],
         "segment": r["segment_name"],
         "segment_id": r["segment_id"],
+        "name": r.get("name", f"Lead #{r['id']}"),
+        "phone": r.get("phone", ""),
         "age": r["age"],
         "job": r["job"],
         "marital": r["marital"],
@@ -454,14 +475,16 @@ def create_customer(data: dict[str, Any], segment_name: str | None = None) -> di
             cur.execute(
                 """
                 INSERT INTO customers (
-                    segment_id, age, job, marital, education, default_credit,
+                    segment_id, name, phone, age, job, marital, education, default_credit,
                     housing, loan, contact, month, day_of_week, campaign,
                     pdays, previous, poutcome, emp_var_rate, cons_price_idx,
                     cons_conf_idx, euribor3m, nr_employed
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     seg_id,
+                    data.get("name") or "Customer",
+                    data.get("phone") or "",
                     data["age"],
                     data["job"],
                     data["marital"],
@@ -501,6 +524,8 @@ def create_customer(data: dict[str, Any], segment_name: str | None = None) -> di
 def update_customer(customer_id: int, updates: dict[str, Any]) -> dict[str, Any] | None:
     """UPDATE an existing customer lead in MySQL."""
     field_map = {
+        "name": "name",
+        "phone": "phone",
         "age": "age",
         "job": "job",
         "marital": "marital",

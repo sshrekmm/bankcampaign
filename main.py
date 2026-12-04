@@ -54,6 +54,8 @@ feature_columns = artifact["feature_columns"]
 
 class Customer(BaseModel):
     id: Optional[int] = None
+    name: Optional[str] = Field(default=None, max_length=120)
+    phone: Optional[str] = Field(default="", max_length=24)
     age: int = Field(ge=17, le=120)
     job: str = Field(min_length=1, max_length=64)
     marital: str = Field(min_length=1, max_length=32)
@@ -79,11 +81,15 @@ class Customer(BaseModel):
 
 
 class CustomerCreate(Customer):
+    name: str = Field(min_length=1, max_length=120)
+    phone: str = Field(default="", max_length=24)
     segment: Optional[str] = None
 
 
 class CustomerUpdate(BaseModel):
     segment: Optional[str] = None
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    phone: Optional[str] = Field(default=None, max_length=24)
     age: Optional[int] = Field(default=None, ge=17, le=120)
     job: Optional[str] = None
     marital: Optional[str] = None
@@ -542,6 +548,45 @@ async def upload_dataset(file: UploadFile = File(...)):
         "rows_loaded": row_count,
         "metrics": new_artifact["metrics"],
     }
+
+
+# --------------------------------
+# 9. Live India RBI Repo Rate Endpoint
+# --------------------------------
+
+_rbi_cache: dict = {"rate": 5.50, "source": "fallback", "fetched_at": 0.0}
+
+
+@app.get("/macro/rbi-rate")
+def get_live_rbi_rate():
+    import re
+    import time
+    import urllib.request
+
+    now = time.time()
+    if now - _rbi_cache["fetched_at"] < 3600 and _rbi_cache["fetched_at"] > 0:
+        return {
+            "repo_rate": _rbi_cache["rate"],
+            "source": _rbi_cache["source"],
+        }
+
+    try:
+        req = urllib.request.Request(
+            "https://www.rbi.org.in/",
+            headers={"User-Agent": "Mozilla/5.0"},
+        )
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            html = resp.read().decode("utf-8", errors="ignore")
+        match = re.search(r"Policy\s+Repo\s+Rate[^0-9]*([0-9]+\.[0-9]+)\s*%", html, re.IGNORECASE)
+        if match:
+            rate = float(match.group(1))
+            _rbi_cache.update({"rate": rate, "source": "live-rbi", "fetched_at": now})
+            return {"repo_rate": rate, "source": "live-rbi"}
+    except Exception:
+        pass
+
+    _rbi_cache.update({"rate": 5.50, "source": "fallback", "fetched_at": now})
+    return {"repo_rate": 5.50, "source": "fallback"}
 
 
 if __name__ == "__main__":

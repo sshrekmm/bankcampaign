@@ -8,6 +8,8 @@ import main
 
 
 SAMPLE_CUSTOMER = {
+    "name": "Aarav Sharma",
+    "phone": "+91 9876543210",
     "age": 35,
     "job": "technician",
     "marital": "married",
@@ -177,6 +179,10 @@ class TestCampaignPilotAPI(unittest.TestCase):
             c_res = self.client.post("/customers", json=SAMPLE_CUSTOMER)
             self.assertEqual(c_res.status_code, 201)
 
+            invalid_customer = {k: v for k, v in SAMPLE_CUSTOMER.items() if k != "name"}
+            bad_res = self.client.post("/customers", json=invalid_customer)
+            self.assertEqual(bad_res.status_code, 422)
+
             r_res = self.client.get("/customers")
             self.assertEqual(r_res.status_code, 200)
             self.assertEqual(r_res.json()["count"], 1)
@@ -188,6 +194,14 @@ class TestCampaignPilotAPI(unittest.TestCase):
             d_res = self.client.delete("/customers/101")
             self.assertEqual(d_res.status_code, 200)
             self.assertEqual(self.client.delete("/customers/101").status_code, 404)
+
+    def test_rbi_rate_endpoint(self):
+        res = self.client.get("/macro/rbi-rate")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("repo_rate", data)
+        self.assertIsInstance(data["repo_rate"], (int, float))
+        self.assertIn(data.get("source"), ("live-rbi", "fallback"))
 
 
 if __name__ == "__main__":
