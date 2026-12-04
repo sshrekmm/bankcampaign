@@ -585,14 +585,14 @@ def model_comparison():
 
 @app.get("/validation/lift-curve")
 def validation_lift_curve(segment: str = "All", limit: int = 500):
-    rows: list[dict] = []
+    all_db_rows: list[dict] = []
     try:
-        rows = [
-            c for c in database.fetch_customers(segment=segment, limit=limit)
-            if c.get("actual_outcome") in (0, 1)
-        ]
+        all_db_rows = database.fetch_customers(segment=segment, limit=limit)
     except Exception:
-        rows = []
+        all_db_rows = []
+
+    rows = [c for c in all_db_rows if c.get("actual_outcome") in (0, 1)]
+    outcome_source = "actual"
 
     if not rows and database.CSV_PATH.exists():
         delim = trainer._detect_delimiter(database.CSV_PATH)
@@ -603,15 +603,20 @@ def validation_lift_curve(segment: str = "All", limit: int = 500):
                 rec["actual_outcome"] = y_val
                 rows.append(rec)
 
+    if not rows and all_db_rows:
+        rows = all_db_rows
+        outcome_source = "estimated"
+
     if not rows:
-        return {"total_evaluated": 0, "total_positives": 0, "curve": []}
+        return {"total_evaluated": 0, "total_positives": 0, "outcome_source": "none", "curve": []}
 
     _, probs = _score_customers(rows)
-    paired = sorted(
-        zip(probs, [int(r["actual_outcome"]) for r in rows]),
-        key=lambda x: x[0],
-        reverse=True,
-    )
+    if outcome_source == "actual":
+        outcomes = [float(int(r["actual_outcome"])) for r in rows]
+    else:
+        outcomes = [float(p) / 100.0 for p in probs]
+
+    paired = sorted(zip(probs, outcomes), key=lambda x: x[0], reverse=True)
     total_n = len(paired)
     total_pos = sum(y for _, y in paired)
 
@@ -624,7 +629,7 @@ def validation_lift_curve(segment: str = "All", limit: int = 500):
             {
                 "share_pct": share,
                 "customers_contacted": k,
-                "actual_subscribers": hits,
+                "actual_subscribers": round(hits, 2),
                 "response_rate_pct": round((hits / k) * 100, 2),
                 "model_capture_pct": round((hits / total_pos) * 100, 1) if total_pos > 0 else 0.0,
                 "random_capture_pct": float(share),
@@ -633,8 +638,9 @@ def validation_lift_curve(segment: str = "All", limit: int = 500):
 
     return {
         "total_evaluated": total_n,
-        "total_positives": total_pos,
+        "total_positives": round(total_pos, 2),
         "baseline_rate_pct": round((total_pos / total_n) * 100, 2),
+        "outcome_source": outcome_source,
         "curve": curve,
     }
 

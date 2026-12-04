@@ -1349,8 +1349,13 @@ async function fetchValidationLiftCurve() {
         const curve = data.curve || [];
         const summaryNote = document.querySelector("#validationSummaryNote");
         const top10 = curve.find((pt) => pt.share_pct === 10);
-        if (summaryNote && top10) {
-            summaryNote.textContent = `Calling only the Top 10% catches ${top10.model_capture_pct}% of all subscribers (vs 10% random).`;
+        if (summaryNote) {
+            if (top10) {
+                const suffix = data.outcome_source === "estimated" ? " (estimated from model scores)" : "";
+                summaryNote.textContent = `Calling only the Top 10% catches ${top10.model_capture_pct}% of all subscribers (vs 10% random)${suffix}.`;
+            } else {
+                summaryNote.textContent = "No outcome data available for this cohort.";
+            }
         }
         validationCurveBars.replaceChildren();
         curve.filter((pt) => [10, 20, 30, 50, 100].includes(pt.share_pct)).forEach((pt) => {
